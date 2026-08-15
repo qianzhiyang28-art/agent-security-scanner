@@ -148,7 +148,7 @@ function AppUI:BuildEquipment()
         local button = UI.Button {
             text = Config.SIDES[index].name,
             variant = index == 1 and "primary" or "secondary",
-            flexGrow = 1, height = 36,
+            flexGrow = 1, height = 34,
             onClick = function()
                 self.selectedWall = wallIndex
                 self:Refresh(true)
@@ -171,7 +171,7 @@ function AppUI:BuildEquipment()
     for index = 1, 12 do
         local inventoryIndex = index
         local button = UI.Button {
-            text = "+", width = 54, height = 54,
+            text = "+", width = 48, height = 48,
             variant = "secondary", backgroundFit = "contain", backgroundImageOpacity = 0,
             onClick = function()
                 self.battle:EquipInventoryItem(inventoryIndex, self.selectedWall, self.selectedRole)
@@ -183,21 +183,21 @@ function AppUI:BuildEquipment()
     end
 
     self.equipmentPage = UI.Panel {
-        visible = false, flexGrow = 1, height = "100%", padding = 12, gap = 10,
+        visible = false, flexGrow = 1, height = "100%", padding = 8, gap = 6,
         backgroundColor = { 19, 17, 24, 238 },
         children = {
-            UI.Panel { height = 40, flexDirection = "row", gap = 6, children = wallTabs },
+            UI.Panel { height = 36, flexDirection = "row", gap = 6, children = wallTabs },
             UI.Panel {
-                height = 116, flexDirection = "row", gap = 10,
+                height = 94, flexDirection = "row", gap = 8,
                 children = {
                     UI.Panel { flexGrow = 1, padding = 8, alignItems = "center", backgroundColor = Config.COLORS.panel, borderColor = Config.COLORS.border, borderWidth = 2, children = { UI.Label { text = "弓箭手队长", width = "100%", height = 26, fontSize = 16, fontWeight = "bold", fontColor = Config.COLORS.text, textAlign = "center" }, UI.Label { text = "装备槽 ×2", width = "100%", height = 22, fontSize = 11, fontColor = Config.COLORS.muted, textAlign = "center" }, self.captainEquipLabel } },
                     UI.Panel { flexGrow = 1, padding = 8, alignItems = "center", backgroundColor = Config.COLORS.panel, borderColor = Config.COLORS.border, borderWidth = 2, children = { UI.Label { text = "英雄", width = "100%", height = 26, fontSize = 16, fontWeight = "bold", fontColor = Config.COLORS.text, textAlign = "center" }, UI.Label { text = "装备槽 ×2", width = "100%", height = 22, fontSize = 11, fontColor = Config.COLORS.muted, textAlign = "center" }, self.heroEquipLabel } },
                 },
             },
-            UI.Panel { height = 42, flexDirection = "row", justifyContent = "center", gap = 8, children = { self.captainRoleButton, self.heroRoleButton } },
-            UI.Label { text = "背包 · 点击装备到当前角色", width = "100%", height = 24, fontSize = 14, fontWeight = "bold", fontColor = Config.COLORS.text },
+            UI.Panel { height = 38, flexDirection = "row", justifyContent = "center", gap = 8, children = { self.captainRoleButton, self.heroRoleButton } },
+            UI.Label { text = "背包 · 点击装备到当前角色", width = "100%", height = 20, fontSize = 13, fontWeight = "bold", fontColor = Config.COLORS.text },
             UI.Panel { flexGrow = 1, flexDirection = "row", flexWrap = "wrap", alignContent = "flex-start", gap = 8, padding = 8, backgroundColor = { 29, 26, 33, 245 }, borderColor = Config.COLORS.border, borderWidth = 2, children = bagButtons },
-            UI.Panel { height = 40, flexDirection = "row", justifyContent = "space-between", children = { UI.Button { text = "批量分解", variant = "danger", width = "31%", height = 36 }, UI.Button { text = "排序", variant = "secondary", width = "31%", height = 36 }, UI.Button { text = "一键合成", variant = "primary", width = "31%", height = 36 } } },
+            UI.Panel { height = 36, flexDirection = "row", justifyContent = "space-between", children = { UI.Button { text = "批量分解", variant = "danger", width = "31%", height = 34 }, UI.Button { text = "排序", variant = "secondary", width = "31%", height = 34 }, UI.Button { text = "一键合成", variant = "primary", width = "31%", height = 34 } } },
         },
     }
     return self.equipmentPage
