@@ -7,6 +7,7 @@ local Renderer = require("nightgate.Renderer")
 local AppUI = require("nightgate.AppUI")
 local Audio = require("nightgate.Audio")
 local Save = require("nightgate.Save")
+local SelfTest = require("nightgate.SelfTest")
 local NightgateTheme = require("nightgate.NightgateTheme")
 
 ---@type table|nil
@@ -28,6 +29,9 @@ function Start()
     battleRenderer_ = Renderer.New(battle_)
     appUI_ = AppUI.New(battle_)
     audioManager_ = Audio.New()
+
+    local selfTestOk, selfTestResult = pcall(SelfTest.Run)
+    print("NightgateSelfTest " .. (selfTestOk and selfTestResult or ("FAIL " .. tostring(selfTestResult))))
 
     SubscribeToEvent(battleRenderer_.context, "NanoVGRender", "HandleBattleRender")
     SubscribeToEvent("Update", "HandleUpdate")

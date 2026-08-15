@@ -1,6 +1,8 @@
 -- Values in this file are transcribed from the shipped Nightgate Defense demo
 -- battle tables. Keep this module data-only so battle rules stay auditable.
 
+local OriginalData = require("nightgate.OriginalData")
+
 local Config = {}
 
 Config.TITLE = "Nightgate Defense"
@@ -88,13 +90,20 @@ Config.LEVELS = {
     { duration = 15, difficulty = 720, hp = 3810, atk = 114, crystal = 3, boss = "goblinBoss", waves = { "ghost", "axeGoblin", "goblinBoss", "wolf", "twinSkeleton" } },
 }
 
-Config.EQUIPMENT = {
-    { name = "练习弓", type = "弓", quality = "普通", icon = "image/nightgate/equipment/2_0e7ff0e3.png", damage = 1 },
-    { name = "木箭", type = "箭矢", quality = "普通", icon = "image/nightgate/equipment/4_1ee1c7db.png", damage = 1 },
-    { name = "学徒法杖", type = "法杖", quality = "普通", icon = "image/nightgate/equipment/5_28b35a21.png", damage = 2 },
-    { name = "铜戒指", type = "戒指", quality = "普通", icon = "image/nightgate/equipment/6_7b3bc124.png", wall = 5 },
-    { name = "精制弓", type = "弓", quality = "精良", icon = "image/nightgate/equipment/11_824c3b02.png", damage = 3 },
-    { name = "秘银箭", type = "箭矢", quality = "稀有", icon = "image/nightgate/equipment/12_5478f6dc.png", damage = 5 },
-}
+-- Replace the early vertical-slice subset with every shipped monster wave and all 32 nights.
+Config.MONSTERS = OriginalData.MonsterDefinitions
+Config.MONSTER_WAVES = OriginalData.MonsterWaves
+Config.LEVELS = OriginalData.Levels
+
+Config.EQUIPMENT_BY_ID = OriginalData.EquipmentById
+Config.EQUIPMENT_ORDER = OriginalData.EquipmentOrder
+Config.EQUIPMENT_RECYCLE = OriginalData.RecycleByQuality
+Config.EQUIPMENT_STRENGTHEN = OriginalData.Strengthen
+Config.EQUIPMENT_QUALITY_NAMES = OriginalData.QualityNames
+Config.EQUIPMENT_CAPACITY = OriginalData.InventoryCapacity
+Config.LEVEL_DROPS = OriginalData.LevelDrops
+
+-- Save migration for the six placeholder entries used by the first mobile build.
+Config.LEGACY_EQUIPMENT_MAP = { 1000, 2000, 3000, 4000, 1001, 2002 }
 
 return Config

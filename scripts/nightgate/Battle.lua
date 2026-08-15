@@ -1,5 +1,6 @@
 local Config = require("nightgate.Config")
 local Skills = require("nightgate.Skills")
+local Equipment = require("nightgate.Equipment")
 
 local Battle = {}
 Battle.__index = Battle
@@ -12,6 +13,24 @@ local function distance(x1, y1, x2, y2)
     local dx = x2 - x1
     local dy = y2 - y1
     return math.sqrt(dx * dx + dy * dy)
+end
+
+local function weightedChoice(pairs, fallback)
+    local total = 0
+    for index = 1, #(pairs or {}) do
+        total = total + math.max(0, tonumber(pairs[index][2]) or 0)
+    end
+    if total <= 0 then
+        return fallback
+    end
+    local roll = math.random() * total
+    for index = 1, #pairs do
+        roll = roll - math.max(0, tonumber(pairs[index][2]) or 0)
+        if roll <= 0 then
+            return tonumber(pairs[index][1]) or fallback
+        end
+    end
+    return fallback
 end
 
 local function copyTable(source)
@@ -38,8 +57,9 @@ function Battle.New(saveData)
     self.skillLevels = copyTable(saveData.skillLevels)
     self.quickDamageLevel = saveData.quickDamageLevel or 0
     self.quickWallLevel = saveData.quickWallLevel or 0
-    self.inventory = copyTable(saveData.inventory)
-    self.equipment = copyTable(saveData.equipment)
+    self.inventory = Equipment.NormalizeInventory(saveData.inventory)
+    self.equipment = Equipment.NormalizeEquipped(saveData.equipment)
+    self.equipmentShards = math.max(0, math.floor(tonumber(saveData.equipmentShards) or 0))
     self.speed = 1
     self.events = {}
     self.dirtySave = false
@@ -63,6 +83,9 @@ function Battle:ClearTransient()
     self.heroTimers = { 0.35, 0.55, 0.75, 0.95 }
     self.heroShots = { 0, 0, 0, 0 }
     self.cursorTimer = 0.2
+    self.randomCursorTimer = 4
+    self.wallRegenTimer = 4
+    self.equipmentDrops = 0
     self.wallFlash = { 0, 0, 0, 0 }
     self.shake = 0
 end
@@ -103,13 +126,14 @@ function Battle:StartNight()
     self.spawnedDifficulty = 0
     self.spawnTimer = 0.25
     self.bossSpawned = false
-    self.crystalRemaining = self.levelConfig.crystal or 0
+    self.waveSpawnCounts = {}
+    self.crystalRemaining = (self.levelConfig.crystal or 0) + math.floor(stats.extraCrystalMonsters or 0)
     local averageDifficulty = 0
     local normalCount = 0
     for index = 1, #self.levelConfig.waves do
-        local archetype = Config.MONSTERS[self.levelConfig.waves[index]]
-        if archetype and not archetype.boss then
-            averageDifficulty = averageDifficulty + archetype.difficulty
+        local wave = Config.MONSTER_WAVES[self.levelConfig.waves[index]]
+        if wave and not wave.boss then
+            averageDifficulty = averageDifficulty + wave.difficulty
             normalCount = normalCount + 1
         end
     end
@@ -186,31 +210,38 @@ end
 function Battle:ChooseMonsterId()
     if self.crystalRemaining > 0 and self.spawnedDifficulty >= self.initialBudget * 0.16 then
         self.crystalRemaining = self.crystalRemaining - 1
-        return "crystal"
-    end
-    if self.levelConfig.boss and not self.bossSpawned and self.spawnBudget <= Config.MONSTERS[self.levelConfig.boss].difficulty then
-        self.bossSpawned = true
-        return self.levelConfig.boss
+        local stats = self:GetStats()
+        local crystalWaveId = math.random() < stats.crystalQualityChance and "高品质晶石怪" or "低品质晶石怪"
+        local crystalWave = Config.MONSTER_WAVES[crystalWaveId]
+        return crystalWave.monsterIds[math.random(1, #crystalWave.monsterIds)], 0, crystalWaveId
     end
     local candidates = {}
     for index = 1, #self.levelConfig.waves do
-        local id = self.levelConfig.waves[index]
-        local archetype = Config.MONSTERS[id]
-        if archetype and not archetype.boss and archetype.difficulty <= self.spawnBudget then
-            candidates[#candidates + 1] = id
+        local waveId = self.levelConfig.waves[index]
+        local wave = Config.MONSTER_WAVES[waveId]
+        if wave and wave.boss and not self.bossSpawned and wave.difficulty <= self.spawnBudget then
+            if self.spawnBudget <= wave.difficulty then
+                self.bossSpawned = true
+                local monsterId = wave.monsterIds[math.random(1, #wave.monsterIds)]
+                return monsterId, wave.difficulty, waveId
+            end
+        elseif wave and not wave.boss and wave.difficulty <= self.spawnBudget then
+            candidates[#candidates + 1] = wave
         end
     end
     if #candidates == 0 then
         return nil
     end
-    return candidates[math.random(1, #candidates)]
+    local wave = candidates[math.random(1, #candidates)]
+    local monsterId = wave.monsterIds[math.random(1, #wave.monsterIds)]
+    return monsterId, wave.difficulty, wave.id
 end
 
 function Battle:SpawnEnemy()
     if #self.enemies >= Config.MAX_ENEMIES or self.spawnBudget <= 0 then
         return false
     end
-    local id = self:ChooseMonsterId()
+    local id, difficulty, waveId = self:ChooseMonsterId()
     if not id then
         self.spawnBudget = 0
         return false
@@ -237,10 +268,10 @@ function Battle:SpawnEnemy()
         wallDamage = math.max(1, math.floor(archetype.wallDamage * atkScale + 0.5)),
         attackInterval = archetype.attackInterval,
         attackTimer = 0.2 + math.random() * 0.35,
-        wait = 0.2,
+        wait = archetype.wait or 0.2,
         reward = archetype.reward,
         crystal = archetype.crystal or 0,
-        difficulty = archetype.difficulty,
+        difficulty = difficulty,
         size = archetype.size,
         boss = archetype.boss,
         flash = 0,
@@ -248,9 +279,10 @@ function Battle:SpawnEnemy()
         atWall = false,
         dead = false,
     }
-    if id ~= "crystal" then
-        self.spawnBudget = math.max(0, self.spawnBudget - archetype.difficulty)
-        self.spawnedDifficulty = self.spawnedDifficulty + archetype.difficulty
+    if difficulty > 0 then
+        self.spawnBudget = math.max(0, self.spawnBudget - difficulty)
+        self.spawnedDifficulty = self.spawnedDifficulty + difficulty
+        self.waveSpawnCounts[waveId] = (self.waveSpawnCounts[waveId] or 0) + 1
     end
     return true
 end
@@ -300,11 +332,15 @@ function Battle:ShootSide(sideIndex)
             break
         end
         local x, y = self:GetDefenderPosition(sideIndex, slot, visualCount)
+        local berserk = math.random() < stats.archerBerserkChance
+        local bossMultiplier = target.boss and (1 + stats.archerBossBonus) or 1
         self.projectiles[#self.projectiles + 1] = {
             x = x, y = y, target = target,
-            damage = (Config.ARCHER.damage * damageScale + stats.allDamageFlat * 0.1) * stats.damageMultiplier,
+            side = sideIndex,
+            damage = stats.archerDamage * damageScale * stats.damageMultiplier * bossMultiplier * (berserk and 2 or 1),
             speed = Config.ARCHER.projectileSpeed,
-            color = Config.COLORS.gold,
+            color = berserk and Config.COLORS.danger or Config.COLORS.gold,
+            penetration = stats.projectilePenetration,
             life = 2.2,
         }
     end
@@ -320,14 +356,21 @@ function Battle:HeroShoot(sideIndex)
     self.heroShots[sideIndex] = self.heroShots[sideIndex] + 1
     local special = self.heroShots[sideIndex] % Config.HERO.specialEvery == 0
     local stats = self:GetStats()
-    self.projectiles[#self.projectiles + 1] = {
-        x = x, y = y, target = target,
-        damage = (Config.HERO.damage + stats.allDamageFlat) * stats.damageMultiplier * (special and 3 or 1),
-        speed = 460,
-        color = special and Config.COLORS.crystal or { 119, 174, 255, 255 },
-        life = 2.2,
-        special = special,
-    }
+    local projectileCount = 1 + stats.projectileExtraCount
+    if math.random() < stats.projectileExtraChance then
+        projectileCount = projectileCount + 1
+    end
+    for projectileIndex = 1, math.min(6, projectileCount) do
+        self.projectiles[#self.projectiles + 1] = {
+            x = x + (projectileIndex - 1) * 2, y = y, target = target, side = sideIndex,
+            damage = (stats.heroDamage + stats.heroSkillDamage * (special and 1 or 0)) * stats.damageMultiplier * (special and 3 or 1),
+            speed = 460,
+            color = special and Config.COLORS.crystal or { 119, 174, 255, 255 },
+            penetration = stats.projectilePenetration,
+            life = 2.2,
+            special = special,
+        }
+    end
 end
 
 function Battle:DamageEnemy(enemy, amount, color, critical)
@@ -340,14 +383,21 @@ function Battle:DamageEnemy(enemy, amount, color, critical)
     self:AddFloatingText(enemy.x, enemy.y - enemy.size * 0.55, text, color or Config.COLORS.text, critical and 17 or 13)
     if enemy.hp <= 0 then
         enemy.dead = true
-        self.gold = self.gold + enemy.reward
-        self.crystals = self.crystals + enemy.crystal
-        self:AddBurst(enemy.x, enemy.y, enemy.crystal > 0 and Config.COLORS.crystal or Config.COLORS.gold, enemy.boss and 22 or 8, enemy.boss and 150 or 75)
-        if enemy.reward > 0 then
-            self:AddFloatingText(enemy.x, enemy.y - 18, "+" .. tostring(enemy.reward), Config.COLORS.gold, 14)
+        local stats = self:GetStats()
+        local goldReward = math.max(0, enemy.reward + math.floor(stats.goldDropFlat or 0))
+        local crystalReward = enemy.crystal
+        if crystalReward <= 0 and not enemy.boss and math.random() < stats.normalCrystalChance then
+            crystalReward = 1
         end
-        if enemy.crystal > 0 then
-            self:AddFloatingText(enemy.x, enemy.y + 2, "+" .. tostring(enemy.crystal), Config.COLORS.crystal, 14)
+        self.gold = self.gold + goldReward
+        self.crystals = self.crystals + crystalReward
+        self:RollEquipmentDrop(enemy, stats)
+        self:AddBurst(enemy.x, enemy.y, enemy.crystal > 0 and Config.COLORS.crystal or Config.COLORS.gold, enemy.boss and 22 or 8, enemy.boss and 150 or 75)
+        if goldReward > 0 then
+            self:AddFloatingText(enemy.x, enemy.y - 18, "+" .. tostring(goldReward), Config.COLORS.gold, 14)
+        end
+        if crystalReward > 0 then
+            self:AddFloatingText(enemy.x, enemy.y + 2, "+" .. tostring(crystalReward), Config.COLORS.crystal, 14)
         end
         self.dirtySave = true
         self:PushEvent("kill")
@@ -374,11 +424,14 @@ function Battle:CursorAttack()
     local stats = self:GetStats()
     local didHit = false
     local critical = math.random() < stats.cursorCrit
-    local damage = (stats.cursorBase + stats.allDamageFlat) * stats.damageMultiplier * (critical and 1.5 or 1)
+    local damage = stats.cursorBase * stats.damageMultiplier * (critical and stats.cursorCritDamageMultiplier or 1)
+    local hitCount = math.random() < stats.cursorDoubleChance and 2 or 1
     for index = 1, #self.enemies do
         local enemy = self.enemies[index]
         if not enemy.dead and distance(self.cursor.x, self.cursor.y, enemy.x, enemy.y) <= stats.cursorRadius then
-            self:DamageEnemy(enemy, damage, Config.COLORS.cursor, critical)
+            for hitIndex = 1, hitCount do
+                self:DamageEnemy(enemy, damage, Config.COLORS.cursor, critical)
+            end
             didHit = true
         end
     end
@@ -386,6 +439,28 @@ function Battle:CursorAttack()
     self:AddRing(self.cursor.x, self.cursor.y, Config.COLORS.cursor, stats.cursorRadius * 0.45, stats.cursorRadius * 1.7, 0.28)
     if didHit then
         self:PushEvent("hit")
+    end
+end
+
+function Battle:RandomCursorAttack()
+    local stats = self:GetStats()
+    if stats.randomCursorEnabled <= 0 or #self.enemies == 0 then
+        return
+    end
+    local shots = math.max(1, 1 + math.floor(stats.randomCursorCount))
+    for shotIndex = 1, shots do
+        local candidates = {}
+        for enemyIndex = 1, #self.enemies do
+            if not self.enemies[enemyIndex].dead then
+                candidates[#candidates + 1] = self.enemies[enemyIndex]
+            end
+        end
+        if #candidates == 0 then
+            break
+        end
+        local target = candidates[math.random(1, #candidates)]
+        self:AddRing(target.x, target.y, Config.COLORS.cursor, 6, 100, 0.3)
+        self:DamageEnemy(target, stats.cursorBase * stats.damageMultiplier, Config.COLORS.cursor, false)
     end
 end
 
@@ -405,30 +480,83 @@ function Battle:TryQuickUpgrade(kind)
     return ok
 end
 
-function Battle:AwardEquipment()
-    if self.night < 2 or #self.inventory >= 20 then
-        return
-    end
-    local maxIndex = math.min(#Config.EQUIPMENT, 2 + math.floor(self.night / 2))
-    self.inventory[#self.inventory + 1] = math.random(1, maxIndex)
-end
-
-function Battle:EquipInventoryItem(inventoryIndex, sideIndex, role)
-    local itemIndex = self.inventory[inventoryIndex]
-    if not itemIndex or sideIndex < 1 or sideIndex > 4 then
+function Battle:AddEquipmentDrop(drop, stats)
+    if #self.inventory >= Config.EQUIPMENT_CAPACITY then
         return false
     end
-    self.equipment[sideIndex] = self.equipment[sideIndex] or {}
-    role = role == "hero" and "hero" or "captain"
-    local previous = self.equipment[sideIndex][role]
-    self.equipment[sideIndex][role] = itemIndex
-    table.remove(self.inventory, inventoryIndex)
-    if previous then
-        self.inventory[#self.inventory + 1] = previous
+    local quality = weightedChoice(drop.commonWeights, 0)
+    quality = clamp(quality, 0, drop.maxQuality or 0)
+    local position = weightedChoice(drop.weaponWeights, math.random(1, 4))
+    local candidates = {}
+    for index = 1, #Config.EQUIPMENT_ORDER do
+        local item = Config.EQUIPMENT_BY_ID[Config.EQUIPMENT_ORDER[index]]
+        if item.quality == quality and item.pos == position then
+            candidates[#candidates + 1] = item.id
+        end
     end
-    self.dirtySave = true
+    if #candidates == 0 then
+        return false
+    end
+    local itemId = candidates[math.random(1, #candidates)]
+    self.inventory[#self.inventory + 1] = { id = itemId, level = 0, locked = false }
+    self.equipmentDrops = self.equipmentDrops + 1
+    local item = Config.EQUIPMENT_BY_ID[itemId]
+    self:AddFloatingText(self.arena.x + self.arena.size * 0.5, self.arena.y + self.arena.size * 0.42, "获得 " .. item.name, Config.COLORS.crystal, 15)
     self:PushEvent("upgrade")
+    if stats.materialDoubleChance > 0 and math.random() < stats.materialDoubleChance and #self.inventory < Config.EQUIPMENT_CAPACITY then
+        self.inventory[#self.inventory + 1] = { id = itemId, level = 0, locked = false }
+        self.equipmentDrops = self.equipmentDrops + 1
+    end
     return true
+end
+
+function Battle:RollEquipmentDrop(enemy, stats)
+    local drop = Config.LEVEL_DROPS[self.night]
+    if not drop or #self.inventory >= Config.EQUIPMENT_CAPACITY then
+        return false
+    end
+    if self.equipmentDrops >= (drop.maxPerRun or 0) then
+        return false
+    end
+    local guaranteed = enemy.boss and (drop.bossGuaranteed or 0) > 0
+    if not guaranteed and math.random() * 100 >= (drop.dropRate or 0) then
+        return false
+    end
+    return self:AddEquipmentDrop(drop, stats or self:GetStats())
+end
+
+local function finishEquipmentAction(self, ok, message)
+    self.message = message
+    self.messageTimer = 1.8
+    self:PushEvent(ok and "upgrade" or "deny")
+    if ok then
+        self.dirtySave = true
+    end
+    return ok, message
+end
+
+function Battle:EquipInventoryItem(inventoryIndex, sideIndex)
+    return finishEquipmentAction(self, Equipment.EquipInventoryItem(self, inventoryIndex, sideIndex))
+end
+
+function Battle:UnequipItem(sideIndex, role, slot)
+    return finishEquipmentAction(self, Equipment.Unequip(self, sideIndex, role, slot))
+end
+
+function Battle:SortInventory()
+    return finishEquipmentAction(self, Equipment.SortInventory(self))
+end
+
+function Battle:QuickMergeEquipment()
+    return finishEquipmentAction(self, Equipment.QuickMerge(self))
+end
+
+function Battle:RecycleInventory()
+    return finishEquipmentAction(self, Equipment.RecycleInventory(self))
+end
+
+function Battle:StrengthenEquipment(sideIndex, role, slot)
+    return finishEquipmentAction(self, Equipment.Strengthen(self, sideIndex, role, slot))
 end
 
 function Battle:FinishVictory()
@@ -442,7 +570,6 @@ function Battle:FinishVictory()
         self.resultMessage = "已通过演示版最终之夜"
     end
     self.gold = self.gold + (self.night == 1 and 3 or 0)
-    self:AwardEquipment()
     self.dirtySave = true
     self:PushEvent("win")
 end
@@ -469,7 +596,26 @@ function Battle:UpdateProjectiles(dt)
                 if projectile.special then
                     self:AddRing(target.x, target.y, Config.COLORS.crystal, 6, 120, 0.35)
                 end
-                table.remove(self.projectiles, index)
+                local nextTarget = nil
+                local nextDistance = math.huge
+                if math.random() < (projectile.penetration or 0) then
+                    for enemyIndex = 1, #self.enemies do
+                        local enemy = self.enemies[enemyIndex]
+                        if enemy ~= target and not enemy.dead and enemy.side == projectile.side then
+                            local candidateDistance = distance(projectile.x, projectile.y, enemy.x, enemy.y)
+                            if candidateDistance < nextDistance then
+                                nextDistance = candidateDistance
+                                nextTarget = enemy
+                            end
+                        end
+                    end
+                end
+                if nextTarget then
+                    projectile.target = nextTarget
+                    projectile.penetration = math.max(0, (projectile.penetration or 0) - 0.15)
+                else
+                    table.remove(self.projectiles, index)
+                end
             else
                 projectile.x = projectile.x + (target.x - projectile.x) / d * step
                 projectile.y = projectile.y + (target.y - projectile.y) / d * step
@@ -503,13 +649,17 @@ function Battle:UpdateEnemies(dt)
                 enemy.attackTimer = enemy.attackTimer - dt
                 if enemy.attackTimer <= 0 then
                     enemy.attackTimer = enemy.attackInterval
-                    local damage = math.max(1, enemy.wallDamage - stats.wallDefense)
-                    self.wallHP = math.max(0, self.wallHP - damage)
-                    self.wallFlash[enemy.side] = 0.16
-                    self.shake = math.min(7, self.shake + 2.5)
-                    self:AddBurst(enemy.x, enemy.y, Config.COLORS.danger, 5, 60)
-                    self:AddFloatingText(enemy.x, enemy.y - 15, "-" .. tostring(damage), Config.COLORS.danger, 15)
-                    self:PushEvent("wall_hit")
+                    if math.random() < stats.wallDodge then
+                        self:AddFloatingText(enemy.x, enemy.y - 15, "闪避", Config.COLORS.crystal, 15)
+                    else
+                        local damage = math.max(1, enemy.wallDamage - stats.wallDefense)
+                        self.wallHP = math.max(0, self.wallHP - damage)
+                        self.wallFlash[enemy.side] = 0.16
+                        self.shake = math.min(7, self.shake + 2.5)
+                        self:AddBurst(enemy.x, enemy.y, Config.COLORS.danger, 5, 60)
+                        self:AddFloatingText(enemy.x, enemy.y - 15, "-" .. tostring(damage), Config.COLORS.danger, 15)
+                        self:PushEvent("wall_hit")
+                    end
                 end
             end
         end
@@ -569,6 +719,20 @@ function Battle:Update(timeStep)
     end
 
     local stats = self:GetStats()
+    self.wallRegenTimer = self.wallRegenTimer - dt
+    if stats.wallRegen > 0 and self.wallRegenTimer <= 0 then
+        local recovered = math.min(stats.wallRegen, self.wallMax - self.wallHP)
+        if recovered > 0 then
+            self.wallHP = self.wallHP + recovered
+            self:AddFloatingText(self.arena.x + self.arena.size * 0.5, self.arena.y + 18, "+" .. tostring(recovered), Config.COLORS.unlocked, 14)
+        end
+        self.wallRegenTimer = 4
+    end
+    self.randomCursorTimer = self.randomCursorTimer - dt
+    if stats.randomCursorEnabled > 0 and self.randomCursorTimer <= 0 then
+        self:RandomCursorAttack()
+        self.randomCursorTimer = stats.randomCursorInterval
+    end
     for sideIndex = 1, 4 do
         self.defenderTimers[sideIndex] = self.defenderTimers[sideIndex] - dt
         if self.defenderTimers[sideIndex] <= 0 then
@@ -578,7 +742,7 @@ function Battle:Update(timeStep)
         self.heroTimers[sideIndex] = self.heroTimers[sideIndex] - dt
         if self.heroTimers[sideIndex] <= 0 then
             self:HeroShoot(sideIndex)
-            self.heroTimers[sideIndex] = Config.HERO.interval
+            self.heroTimers[sideIndex] = Config.HERO.interval / stats.heroSpeed
         end
     end
 

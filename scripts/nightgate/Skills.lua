@@ -1,26 +1,28 @@
 local Config = require("nightgate.Config")
+local OriginalData = require("nightgate.OriginalData")
 
 local Skills = {}
 
--- The opening branches of battle_tbupgradetree.json. Costs, level caps,
--- parent requirements and effect values match the desktop demo.
-Skills.Definitions = {
-    { id = "0_0_0", name = "指针精通", description = "指针基础攻击 +3", icon = "image/nightgate/skill_tree/asset_6a5857c5.png", costs = { 3, 21, 147 }, parent = nil, requireLevel = 0, effect = "cursorBase", value = 3 },
-    { id = "1_1_1", name = "指针攻速", description = "指针攻击速度 +15%", icon = "image/nightgate/skill_tree/asset_6b06ffb8.png", costs = { 5, 40, 320 }, parent = "0_0_0", requireLevel = 1, effect = "cursorSpeed", value = 0.15 },
-    { id = "1_2_1", name = "指针攻击", description = "指针基础攻击 +5", icon = "image/nightgate/skill_tree/asset_4d66aaa7.png", costs = { 380, 950, 2375 }, parent = "1_1_1", requireLevel = 3, effect = "cursorBase", value = 5 },
-    { id = "1_2_2", name = "指针范围", description = "指针作用范围 +15%", icon = "image/nightgate/skill_tree/asset_7264f7cd.png", costs = { 55, 440, 3520 }, parent = "1_1_1", requireLevel = 2, effect = "cursorRadius", value = 0.15 },
-    { id = "1_2_3", name = "指针暴击率", description = "指针暴击率 +5%", icon = "image/nightgate/skill_tree/asset_97025161.png", costs = { 325, 1235, 4693 }, parent = "1_1_1", requireLevel = 2, effect = "cursorCrit", value = 0.05 },
-    { id = "2_1_1", name = "城墙血量", description = "城墙血量 +60", icon = "image/nightgate/skill_tree/asset_9b506db9.png", costs = { 12, 60, 300 }, parent = "0_0_0", requireLevel = 1, effect = "wallFlat", value = 60 },
-    { id = "2_2_1", name = "城墙防御", description = "城墙防御 +10", icon = "image/nightgate/skill_tree/asset_63a6ecc0.png", costs = { 18, 72, 288 }, parent = "2_1_1", requireLevel = 1, effect = "wallDefense", value = 10 },
-    { id = "2_2_2", name = "城墙血量强化", description = "城墙血量 +120", icon = "image/nightgate/skill_tree/asset_0e9622a6.png", costs = { 550, 1265, 2910 }, parent = "2_1_1", requireLevel = 3, effect = "wallFlat", value = 120 },
-    { id = "4_1_1", name = "弓箭手人数", description = "弓箭手人数 +8", icon = "image/nightgate/skill_tree/asset_be96737b.png", costs = { 6, 26, 116 }, parent = "0_0_0", requireLevel = 1, effect = "archerCount", value = 8 },
-    { id = "4_2_1", name = "弓箭手增援", description = "弓箭手人数 +12", icon = "image/nightgate/skill_tree/asset_be96737b.png", costs = { 145, 435, 1305 }, parent = "4_1_1", requireLevel = 2, effect = "archerCount", value = 12 },
-    { id = "4_2_3", name = "弓箭手攻速", description = "弓箭手攻速 +15%", icon = "image/nightgate/skill_tree/asset_7ab7669d.png", costs = { 325, 1300, 5200 }, parent = "4_1_1", requireLevel = 3, effect = "archerSpeed", value = 0.15 },
-}
+-- All 78 records come directly from battle_tbupgradetree.json.
+Skills.Definitions = OriginalData.SkillDefinitions
 
 local byId = {}
 for index = 1, #Skills.Definitions do
     byId[Skills.Definitions[index].id] = Skills.Definitions[index]
+end
+
+local function clamp(value, low, high)
+    return math.max(low, math.min(high, value))
+end
+
+local function getItemInstance(value)
+    if type(value) == "number" then
+        return value, 0
+    end
+    if type(value) == "table" then
+        return tonumber(value.id), math.max(0, math.floor(tonumber(value.level) or 0))
+    end
+    return nil, 0
 end
 
 function Skills.GetDefinition(id)
@@ -28,14 +30,45 @@ function Skills.GetDefinition(id)
 end
 
 function Skills.GetLevel(levels, id)
-    return math.max(0, math.floor(tonumber(levels[id]) or 0))
+    return math.max(0, math.floor(tonumber(levels and levels[id]) or 0))
 end
 
-function Skills.IsUnlocked(levels, definition)
-    if not definition.parent then
-        return true
+function Skills.GetUnlockReason(levels, definition, bestNight)
+    bestNight = math.max(0, math.floor(tonumber(bestNight) or 0))
+    if bestNight < definition.survivorNight then
+        return "需守过第 " .. tostring(definition.survivorNight) .. " 晚"
     end
-    return Skills.GetLevel(levels, definition.parent) >= definition.requireLevel
+    for index = 1, #definition.parents do
+        local parentId = definition.parents[index]
+        local parentLevel = Skills.GetLevel(levels, parentId)
+        local parentDefinition = byId[parentId]
+        local requiredLevelMet = parentLevel >= definition.requireLevel
+        local parentMaxed = definition.parentMaxed and parentDefinition and parentLevel >= #parentDefinition.costs
+        if not requiredLevelMet and not parentMaxed then
+            local requirement = definition.requireLevel
+            if parentDefinition then
+                requirement = math.min(requirement, #parentDefinition.costs)
+            end
+            return "前置 " .. parentId .. " 需 " .. tostring(requirement) .. " 级或满级"
+        end
+    end
+    return nil
+end
+
+function Skills.IsUnlocked(levels, definition, bestNight)
+    return Skills.GetUnlockReason(levels, definition, bestNight) == nil
+end
+
+function Skills.GetNodeState(levels, definition, bestNight)
+    local level = Skills.GetLevel(levels, definition.id)
+    if not Skills.IsUnlocked(levels, definition, bestNight) then
+        return "locked"
+    elseif level >= #definition.costs then
+        return "maxed"
+    elseif level > 0 then
+        return "owned"
+    end
+    return "available"
 end
 
 function Skills.GetCost(levels, id)
@@ -43,8 +76,88 @@ function Skills.GetCost(levels, id)
     if not definition then
         return nil
     end
-    local level = Skills.GetLevel(levels, id)
-    return definition.costs[level + 1]
+    return definition.costs[Skills.GetLevel(levels, id) + 1]
+end
+
+function Skills.GetEffectText(definition, levelIndex)
+    levelIndex = math.max(1, math.floor(tonumber(levelIndex) or 1))
+    local value = definition.values[levelIndex] or definition.values[#definition.values] or 0
+    if string.sub(definition.name, 1, 6) == "解锁" then
+        return definition.name
+    end
+    return definition.name .. " +" .. tostring(value) .. (definition.percent and "%" or "")
+end
+
+local function addAttribute(stats, attribute, value)
+    if attribute == 3 then
+        stats.wallDefense = stats.wallDefense + value
+    elseif attribute == 4 then
+        stats.globalCrit = stats.globalCrit + value / 100
+    elseif attribute == 5 then
+        stats.globalCritDamage = stats.globalCritDamage + value / 100
+    elseif attribute == 7 then
+        stats.wallDodge = stats.wallDodge + value / 100
+    elseif attribute == 8 then
+        stats.allDamageBonus = stats.allDamageBonus + value / 100
+    elseif attribute == 9 then
+        stats.wallRegen = stats.wallRegen + value
+    elseif attribute == 13 then
+        stats.projectilePoints = stats.projectilePoints + value
+    elseif attribute == 15 then
+        stats.projectileSizeBonus = stats.projectileSizeBonus + value / 100
+    elseif attribute == 16 then
+        stats.projectilePenetration = stats.projectilePenetration + value / 100
+    elseif attribute == 17 then
+        stats.projectileRadiusBonus = stats.projectileRadiusBonus + value / 100
+    elseif attribute == 24 then
+        stats.cursorBase = stats.cursorBase + value
+    elseif attribute == 26 then
+        stats.cursorCrit = stats.cursorCrit + value / 100
+    elseif attribute == 27 then
+        stats.cursorCritDamage = stats.cursorCritDamage + value / 100
+    elseif attribute == 28 then
+        stats.cursorRadiusBonus = stats.cursorRadiusBonus + value / 100
+    elseif attribute == 29 then
+        stats.cursorCooldownReduction = stats.cursorCooldownReduction + value / 100
+    elseif attribute == 30 then
+        stats.cursorDoubleChance = stats.cursorDoubleChance + value / 100
+    elseif attribute == 31 then
+        stats.archerDamage = stats.archerDamage + value
+    elseif attribute == 32 then
+        stats.archerCooldownReduction = stats.archerCooldownReduction + value / 100
+    elseif attribute == 33 then
+        stats.archerCount = stats.archerCount + value
+    elseif attribute == 34 then
+        stats.archerBerserkChance = stats.archerBerserkChance + value / 100
+    elseif attribute == 35 then
+        stats.archerBossBonus = stats.archerBossBonus + value / 100
+    elseif attribute == 46 then
+        stats.heroDamage = stats.heroDamage + value
+    elseif attribute == 47 then
+        stats.heroCooldownReduction = stats.heroCooldownReduction + value / 100
+    elseif attribute == 48 or attribute == 49 or attribute == 50 then
+        stats.heroSkillDamage = stats.heroSkillDamage + value
+    elseif attribute == 52 then
+        stats.wallFlat = stats.wallFlat + value
+    elseif attribute == 54 then
+        stats.randomCursorEnabled = stats.randomCursorEnabled + value
+    elseif attribute == 55 then
+        stats.randomCursorCooldownReduction = stats.randomCursorCooldownReduction + value / 100
+    elseif attribute == 56 then
+        stats.randomCursorCount = stats.randomCursorCount + value
+    elseif attribute == 57 then
+        stats.cursorChestChance = stats.cursorChestChance + value / 100
+    elseif attribute == 58 then
+        stats.goldDropFlat = stats.goldDropFlat + value
+    elseif attribute == 59 then
+        stats.extraCrystalMonsters = stats.extraCrystalMonsters + value
+    elseif attribute == 60 then
+        stats.materialDoubleChance = stats.materialDoubleChance + value / 100
+    elseif attribute == 61 then
+        stats.crystalQualityChance = stats.crystalQualityChance + value / 100
+    elseif attribute == 63 then
+        stats.normalCrystalChance = stats.normalCrystalChance + value / 100
+    end
 end
 
 local function addEquipment(stats, equipment)
@@ -53,11 +166,20 @@ local function addEquipment(stats, equipment)
     end
     for _, wall in pairs(equipment) do
         if type(wall) == "table" then
-            for _, itemIndex in pairs(wall) do
-                local item = Config.EQUIPMENT[tonumber(itemIndex)]
-                if item then
-                    stats.allDamageFlat = stats.allDamageFlat + (item.damage or 0)
-                    stats.wallFlat = stats.wallFlat + (item.wall or 0)
+            for _, roleSlots in pairs(wall) do
+                if type(roleSlots) == "table" then
+                    for _, instance in pairs(roleSlots) do
+                        local itemId, level = getItemInstance(instance)
+                        local item = Config.EQUIPMENT_BY_ID[itemId]
+                        if item then
+                            local strengthen = Config.EQUIPMENT_STRENGTHEN[level + 1]
+                            local multiplier = 1 + (strengthen and strengthen.effectAdd or 0)
+                            for attrIndex = 1, #item.attributes do
+                                local attr = item.attributes[attrIndex]
+                                addAttribute(stats, attr.type, attr.value * multiplier)
+                            end
+                        end
+                    end
                 end
             end
         end
@@ -67,44 +189,70 @@ end
 function Skills.GetStats(battle)
     local stats = {
         cursorBase = Config.CURSOR.baseDamage,
-        cursorSpeed = 1,
-        cursorRadius = Config.CURSOR.radius,
+        cursorCooldownReduction = 0,
+        cursorRadiusBonus = 0,
         cursorCrit = 0,
+        cursorCritDamage = 0.5,
+        cursorDoubleChance = 0,
         wallFlat = 0,
         wallDefense = 0,
+        wallDodge = 0,
+        wallRegen = 0,
         archerCount = 8,
-        archerSpeed = 1,
-        allDamageFlat = 0,
+        archerDamage = Config.ARCHER.damage,
+        archerCooldownReduction = 0,
+        archerBerserkChance = 0,
+        archerBossBonus = 0,
+        heroDamage = Config.HERO.damage,
+        heroCooldownReduction = 0,
+        heroSkillDamage = 0,
+        allDamageBonus = 0,
+        globalCrit = 0,
+        globalCritDamage = 0,
+        projectilePoints = 0,
+        projectileSizeBonus = 0,
+        projectilePenetration = 0,
+        projectileRadiusBonus = 0,
+        randomCursorEnabled = 0,
+        randomCursorCooldownReduction = 0,
+        randomCursorCount = 0,
+        cursorChestChance = 0,
+        goldDropFlat = 0,
+        extraCrystalMonsters = 0,
+        materialDoubleChance = 0,
+        crystalQualityChance = 0,
+        normalCrystalChance = 0,
     }
     local levels = battle.skillLevels or {}
     for index = 1, #Skills.Definitions do
         local definition = Skills.Definitions[index]
-        local level = Skills.GetLevel(levels, definition.id)
-        if level > 0 then
-            if definition.effect == "cursorBase" then
-                stats.cursorBase = stats.cursorBase + definition.value * level
-            elseif definition.effect == "cursorSpeed" then
-                stats.cursorSpeed = stats.cursorSpeed + definition.value * level
-            elseif definition.effect == "cursorRadius" then
-                stats.cursorRadius = stats.cursorRadius * (1 + definition.value * level)
-            elseif definition.effect == "cursorCrit" then
-                stats.cursorCrit = stats.cursorCrit + definition.value * level
-            elseif definition.effect == "wallFlat" then
-                stats.wallFlat = stats.wallFlat + definition.value * level
-            elseif definition.effect == "wallDefense" then
-                stats.wallDefense = stats.wallDefense + definition.value * level
-            elseif definition.effect == "archerCount" then
-                stats.archerCount = stats.archerCount + definition.value * level
-            elseif definition.effect == "archerSpeed" then
-                stats.archerSpeed = stats.archerSpeed + definition.value * level
-            end
+        local level = math.min(Skills.GetLevel(levels, definition.id), #definition.values)
+        for valueIndex = 1, level do
+            addAttribute(stats, definition.attribute, definition.values[valueIndex])
         end
     end
     addEquipment(stats, battle.equipment)
+
     local damageLevel = math.max(0, math.floor(tonumber(battle.quickDamageLevel) or 0))
     local wallLevel = math.max(0, math.floor(tonumber(battle.quickWallLevel) or 0))
-    stats.damageMultiplier = 1 + damageLevel * 0.05
-    stats.wallMax = math.floor((110 + stats.wallFlat) * (1 + wallLevel * 0.10))
+    stats.damageMultiplier = 1 + stats.allDamageBonus + damageLevel * 0.05
+    stats.wallMax = math.max(1, math.floor((110 + stats.wallFlat) * (1 + wallLevel * 0.10) + 0.5))
+    stats.cursorRadius = Config.CURSOR.radius * (1 + stats.cursorRadiusBonus)
+    stats.cursorSpeed = 1 / math.max(0.15, 1 - clamp(stats.cursorCooldownReduction, 0, 0.85))
+    stats.archerSpeed = 1 / math.max(0.15, 1 - clamp(stats.archerCooldownReduction, 0, 0.85))
+    stats.heroSpeed = 1 / math.max(0.15, 1 - clamp(stats.heroCooldownReduction, 0, 0.85))
+    stats.wallDodge = clamp(stats.wallDodge, 0, 0.85)
+    stats.cursorCrit = clamp(stats.cursorCrit + stats.globalCrit, 0, 1)
+    stats.cursorCritDamageMultiplier = 1 + stats.cursorCritDamage + stats.globalCritDamage
+    stats.cursorDoubleChance = clamp(stats.cursorDoubleChance, 0, 1)
+    stats.archerBerserkChance = clamp(stats.archerBerserkChance, 0, 1)
+    stats.archerBossBonus = math.max(0, stats.archerBossBonus)
+    stats.projectilePenetration = clamp(stats.projectilePenetration, 0, 1)
+    stats.projectileExtraCount = math.floor(stats.projectilePoints / 100)
+    stats.projectileExtraChance = (stats.projectilePoints % 100) / 100
+    stats.randomCursorInterval = 4 * math.max(0.15, 1 - clamp(stats.randomCursorCooldownReduction, 0, 0.85))
+    stats.materialDoubleChance = clamp(stats.materialDoubleChance, 0, 1)
+    stats.normalCrystalChance = clamp(stats.normalCrystalChance, 0, 1)
     return stats
 end
 
@@ -113,8 +261,9 @@ function Skills.TryUpgrade(battle, id)
     if not definition then
         return false, "未知技能"
     end
-    if not Skills.IsUnlocked(battle.skillLevels, definition) then
-        return false, "前置节点尚未解锁"
+    local reason = Skills.GetUnlockReason(battle.skillLevels, definition, battle.bestNight)
+    if reason then
+        return false, reason
     end
     local level = Skills.GetLevel(battle.skillLevels, id)
     local cost = definition.costs[level + 1]
@@ -127,11 +276,15 @@ function Skills.TryUpgrade(battle, id)
     battle.gold = battle.gold - cost
     battle.skillLevels[id] = level + 1
     battle.dirtySave = true
-    return true, "升级成功"
+    return true, "节点已点亮"
 end
 
 function Skills.GetQuickCost(kind, level)
     level = math.max(0, math.floor(tonumber(level) or 0))
+    local definition = OriginalData.QuickUpgrade[kind]
+    if definition and definition.costs[level + 1] then
+        return definition.costs[level + 1]
+    end
     if kind == "damage" then
         return math.floor(level * 0.75 + 0.5) + 1
     end
@@ -139,9 +292,13 @@ function Skills.GetQuickCost(kind, level)
 end
 
 function Skills.TryQuickUpgrade(battle, kind)
+    local definition = OriginalData.QuickUpgrade[kind]
+    if not definition then
+        return false, "未知强化"
+    end
     local field = kind == "damage" and "quickDamageLevel" or "quickWallLevel"
     local level = math.max(0, math.floor(tonumber(battle[field]) or 0))
-    if level >= 500 then
+    if level >= definition.maxLevel then
         return false, "已满级"
     end
     local cost = Skills.GetQuickCost(kind, level)

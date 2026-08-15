@@ -1,6 +1,6 @@
 {
   "source_install": "D:\\SteamLibrary\\steamapps\\common\\Nightgate Defense Demo",
-  "asset_count": 359,
+  "asset_count": 362,
   "assets": [
     {
       "kind": "audio",
@@ -181,6 +181,21 @@
       "kind": "data",
       "source": "assets/gameres/config/battle_tbupgradetree.json",
       "output": "assets/data/nightgate/battle_tbupgradetree.json"
+    },
+    {
+      "kind": "data",
+      "source": "assets/gameres/config/equip_tbequip.json",
+      "output": "assets/data/nightgate/equip_tbequip.json"
+    },
+    {
+      "kind": "data",
+      "source": "assets/gameres/config/equip_tbequiprecycle.json",
+      "output": "assets/data/nightgate/equip_tbequiprecycle.json"
+    },
+    {
+      "kind": "data",
+      "source": "assets/gameres/config/equip_tbequipstrengthen.json",
+      "output": "assets/data/nightgate/equip_tbequipstrengthen.json"
     },
     {
       "kind": "data",

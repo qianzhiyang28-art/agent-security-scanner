@@ -10,6 +10,7 @@ local function normalize(data)
     data.nextNight = math.max(1, math.floor(tonumber(data.nextNight) or 1))
     data.quickDamageLevel = math.max(0, math.floor(tonumber(data.quickDamageLevel) or 0))
     data.quickWallLevel = math.max(0, math.floor(tonumber(data.quickWallLevel) or 0))
+    data.equipmentShards = math.max(0, math.floor(tonumber(data.equipmentShards) or 0))
     data.skillLevels = type(data.skillLevels) == "table" and data.skillLevels or {}
     data.inventory = type(data.inventory) == "table" and data.inventory or {}
     data.equipment = type(data.equipment) == "table" and data.equipment or {}
@@ -42,6 +43,7 @@ function Save.Store(battle)
         nextNight = math.floor(battle.nextNight),
         quickDamageLevel = math.floor(battle.quickDamageLevel),
         quickWallLevel = math.floor(battle.quickWallLevel),
+        equipmentShards = math.floor(battle.equipmentShards),
         skillLevels = battle.skillLevels,
         inventory = battle.inventory,
         equipment = battle.equipment,
