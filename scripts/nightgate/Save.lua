@@ -4,9 +4,15 @@ local FILE_NAME = "nightgate_mobile_save.json"
 
 local function normalize(data)
     data = type(data) == "table" and data or {}
-    data.gold = math.max(0, math.floor(tonumber(data.gold) or 120))
+    data.gold = math.max(0, math.floor(tonumber(data.gold) or 3))
+    data.crystals = math.max(0, math.floor(tonumber(data.crystals) or 0))
     data.bestNight = math.max(1, math.floor(tonumber(data.bestNight) or 1))
+    data.nextNight = math.max(1, math.floor(tonumber(data.nextNight) or 1))
+    data.quickDamageLevel = math.max(0, math.floor(tonumber(data.quickDamageLevel) or 0))
+    data.quickWallLevel = math.max(0, math.floor(tonumber(data.quickWallLevel) or 0))
     data.skillLevels = type(data.skillLevels) == "table" and data.skillLevels or {}
+    data.inventory = type(data.inventory) == "table" and data.inventory or {}
+    data.equipment = type(data.equipment) == "table" and data.equipment or {}
     return data
 end
 
@@ -21,10 +27,7 @@ function Save.Load()
     local raw = file:ReadString()
     file:Close()
     local ok, data = pcall(cjson.decode, raw)
-    if not ok then
-        return normalize(nil)
-    end
-    return normalize(data)
+    return normalize(ok and data or nil)
 end
 
 function Save.Store(battle)
@@ -34,8 +37,14 @@ function Save.Store(battle)
     end
     file:WriteString(cjson.encode({
         gold = math.floor(battle.gold),
+        crystals = math.floor(battle.crystals),
         bestNight = math.floor(battle.bestNight),
+        nextNight = math.floor(battle.nextNight),
+        quickDamageLevel = math.floor(battle.quickDamageLevel),
+        quickWallLevel = math.floor(battle.quickWallLevel),
         skillLevels = battle.skillLevels,
+        inventory = battle.inventory,
+        equipment = battle.equipment,
     }))
     file:Close()
     battle.dirtySave = false

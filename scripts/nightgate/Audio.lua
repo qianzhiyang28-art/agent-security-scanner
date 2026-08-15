@@ -12,6 +12,7 @@ local PATHS = {
     upgrade = "audio/nightgate/upgradesuccess.wav",
     deny = "audio/nightgate/clickybutton5b.wav",
     wave = "audio/nightgate/exp.wav",
+    win = "audio/nightgate/win.wav",
     defeat = "audio/nightgate/defeat.wav",
 }
 

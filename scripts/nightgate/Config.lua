@@ -1,130 +1,100 @@
+-- Values in this file are transcribed from the shipped Nightgate Defense demo
+-- battle tables. Keep this module data-only so battle rules stay auditable.
+
 local Config = {}
 
 Config.TITLE = "Nightgate Defense"
-Config.WALL_X_RATIO = 0.145
-Config.MAX_ENEMIES = 64
-Config.MAX_PROJECTILES = 140
-Config.MAX_PARTICLES = 180
-Config.MAX_FLOATING_TEXT = 40
+Config.MAX_ENEMIES = 240
+Config.MAX_PROJECTILES = 260
+Config.MAX_PARTICLES = 260
+Config.MAX_FLOATING_TEXT = 70
 
 Config.COLORS = {
-    background = { 15, 15, 35, 255 },
-    surface = { 27, 27, 58, 255 },
-    primary = { 33, 189, 174, 255 },
-    purple = { 108, 92, 231, 255 },
-    danger = { 255, 71, 87, 255 },
-    gold = { 255, 198, 73, 255 },
-    frost = { 83, 211, 255, 255 },
-    holy = { 255, 225, 126, 255 },
-    text = { 244, 239, 222, 255 },
+    ink = { 13, 12, 18, 255 },
+    panel = { 35, 32, 39, 248 },
+    panelLight = { 58, 54, 62, 255 },
+    border = { 119, 111, 125, 255 },
+    grass = { 47, 102, 46, 255 },
+    wall = { 24, 23, 32, 255 },
+    wallEdge = { 56, 52, 67, 255 },
+    text = { 239, 235, 224, 255 },
+    muted = { 176, 169, 178, 255 },
+    gold = { 255, 174, 40, 255 },
+    crystal = { 207, 132, 255, 255 },
+    danger = { 210, 48, 45, 255 },
+    hp = { 154, 38, 29, 255 },
+    unlocked = { 58, 196, 82, 255 },
+    locked = { 194, 58, 54, 255 },
+    cursor = { 215, 79, 30, 255 },
 }
 
-Config.HEROES = {
-    {
-        id = "ranger",
-        name = "精灵神射手",
-        sprite = "image/nightgate/heroes/elfsharpshooter.png",
-        yOffset = -22,
-        cooldown = 0.78,
-        damage = 9,
-        color = { 76, 232, 170, 255 },
-    },
-    {
-        id = "knight",
-        name = "埃尔里克",
-        sprite = "image/nightgate/heroes/aelrik.png",
-        yOffset = -70,
-        cooldown = 1.05,
-        damage = 14,
-        color = { 255, 198, 73, 255 },
-    },
-    {
-        id = "frost",
-        name = "寒霜术士",
-        sprite = "image/nightgate/heroes/capablecryomancer.png",
-        yOffset = -118,
-        cooldown = 1.24,
-        damage = 18,
-        color = { 83, 211, 255, 255 },
-    },
-    {
-        id = "priest",
-        name = "受膏祭司",
-        sprite = "image/nightgate/heroes/anointedhighpriest.png",
-        yOffset = -166,
-        cooldown = 1.48,
-        damage = 22,
-        color = { 255, 225, 126, 255 },
-    },
+Config.SIDES = {
+    { id = "top", name = "上方城墙", dx = 0, dy = -1 },
+    { id = "right", name = "右方城墙", dx = 1, dy = 0 },
+    { id = "bottom", name = "下方城墙", dx = 0, dy = 1 },
+    { id = "left", name = "左方城墙", dx = -1, dy = 0 },
 }
 
-Config.ENEMIES = {
-    {
-        id = "bones",
-        sprite = "image/nightgate/monsters/decrepitbones.png",
-        hp = 30,
-        speed = 26,
-        attack = 7,
-        reward = 5,
-        size = 38,
-        tint = { 224, 224, 214, 255 },
-    },
-    {
-        id = "rat",
-        sprite = "image/nightgate/monsters/giantrat.png",
-        hp = 23,
-        speed = 38,
-        attack = 5,
-        reward = 4,
-        size = 34,
-        tint = { 210, 176, 145, 255 },
-    },
-    {
-        id = "orc",
-        sprite = "image/nightgate/monsters/orcreaver.png",
-        hp = 58,
-        speed = 21,
-        attack = 11,
-        reward = 8,
-        size = 46,
-        tint = { 120, 224, 135, 255 },
-    },
-    {
-        id = "wisp",
-        sprite = "image/nightgate/monsters/glowingwisp.png",
-        hp = 40,
-        speed = 34,
-        attack = 9,
-        reward = 7,
-        size = 40,
-        tint = { 95, 198, 255, 255 },
-    },
-    {
-        id = "eye",
-        sprite = "image/nightgate/monsters/ghastlyeye.png",
-        hp = 76,
-        speed = 20,
-        attack = 14,
-        reward = 11,
-        size = 50,
-        tint = { 220, 97, 193, 255 },
-    },
-    {
-        id = "golem",
-        sprite = "image/nightgate/monsters/armoredgoliath.png",
-        hp = 130,
-        speed = 14,
-        attack = 20,
-        reward = 18,
-        size = 58,
-        tint = { 235, 124, 86, 255 },
-    },
+Config.ARCHER = {
+    name = "弓箭手-艾琳",
+    sprite = "image/nightgate/heroes/elfsharpshooter_6bad7f61.png",
+    damage = 1,
+    interval = 0.82,
+    projectileSpeed = 410,
 }
 
-Config.SPELLS = {
-    volley = { name = "箭雨", cooldown = 5.0 },
-    frost = { name = "霜爆", cooldown = 10.0 },
-    ward = { name = "圣盾", cooldown = 14.0 },
+Config.HERO = {
+    name = "奥术师",
+    sprite = "image/nightgate/heroes/beginnerenchanter_ed5cc520.png",
+    damage = 4,
+    interval = 1.0,
+    specialEvery = 8,
+}
+
+Config.CURSOR = {
+    sprite = "image/nightgate/input/cursor_d7219acf.png",
+    baseDamage = 3,
+    interval = 0.65,
+    radius = 42,
+}
+
+-- Original demo monster values (battle_tbmonster.json).
+Config.MONSTERS = {
+    ghost = { name = "幽灵", sprite = "image/nightgate/monsters/graverevenant_84d26f6a.png", hp = 8, speed = 0.8, wallDamage = 2, attackInterval = 1.5, reward = 1, difficulty = 1, size = 29 },
+    minotaur = { name = "牛头人", sprite = "image/nightgate/monsters/powerfulyak_acd1d5c0.png", hp = 16, speed = 0.6, wallDamage = 4, attackInterval = 2.0, reward = 2, difficulty = 2, size = 38 },
+    golem = { name = "石头人", sprite = "image/nightgate/monsters/adamantium_golem_2d61cd08.png", hp = 25, speed = 0.5, wallDamage = 2, attackInterval = 2.0, reward = 3, difficulty = 3, size = 42 },
+    skeleton = { name = "小骷髅", sprite = "image/nightgate/monsters/decrepitbones_fa91e8da.png", hp = 6, speed = 1.2, wallDamage = 2, attackInterval = 1.0, reward = 1, difficulty = 1, size = 25 },
+    twinSkeleton = { name = "双头骷髅", sprite = "image/nightgate/monsters/ossifiedslayer_620dfc56.png", hp = 15, speed = 0.7, wallDamage = 3, attackInterval = 1.0, reward = 4, difficulty = 2, size = 38 },
+    bull = { name = "冲锋大牛", sprite = "image/nightgate/monsters/armoredgoliath_9a3ad4e6.png", hp = 35, speed = 0.6, wallDamage = 5, attackInterval = 2.0, reward = 1, difficulty = 4, size = 45 },
+    wolf = { name = "骑狼哥布林", sprite = "image/nightgate/monsters/goblinwolfrider_45885915.png", hp = 15, speed = 0.8, wallDamage = 2, attackInterval = 1.5, reward = 1, difficulty = 1, size = 34 },
+    axeGoblin = { name = "巨斧哥布林", sprite = "image/nightgate/monsters/orcreaver_a68233c0.png", hp = 19, speed = 0.7, wallDamage = 10, attackInterval = 4.0, reward = 2, difficulty = 2, size = 38 },
+    bomber = { name = "炸弹人", sprite = "image/nightgate/monsters/bazzle_a5028421.png", hp = 25, speed = 0.6, wallDamage = 15, attackInterval = 1.0, reward = 3, difficulty = 2, size = 34 },
+    crystal = { name = "低品质晶石怪", sprite = "image/nightgate/monsters/rind_eb07489a.png", hp = 6, speed = 0.8, wallDamage = 2, attackInterval = 1.5, reward = 0, crystal = 1, difficulty = 1, size = 28 },
+    stoneBoss = { name = "石头人首领", sprite = "image/nightgate/monsters/bonegolem_62642797.png", hp = 180, speed = 0.5, wallDamage = 50, attackInterval = 3.0, reward = 30, difficulty = 50, size = 74, boss = true },
+    goblinBoss = { name = "哥布林王", sprite = "image/nightgate/monsters/orccaptain_7fb78bc0.png", hp = 300, speed = 0.5, wallDamage = 80, attackInterval = 3.0, reward = 40, difficulty = 50, size = 78, boss = true },
+}
+
+-- Nights 1-10 from battle_tblevel.json. hp/atk are percentage additions.
+Config.LEVELS = {
+    { duration = 12, difficulty = 18, hp = 0, atk = 0, crystal = 0, waves = { "ghost" } },
+    { duration = 8, difficulty = 54, hp = 30, atk = 0, crystal = 1, waves = { "ghost", "minotaur" } },
+    { duration = 7, difficulty = 90, hp = 100, atk = 2, crystal = 1, waves = { "ghost", "minotaur" } },
+    { duration = 7, difficulty = 158, hp = 210, atk = 3, crystal = 1, waves = { "ghost", "minotaur", "golem", "bomber" } },
+    { duration = 10, difficulty = 271, hp = 430, atk = 14, crystal = 2, boss = "stoneBoss", waves = { "ghost", "minotaur", "stoneBoss" } },
+    { duration = 6.4, difficulty = 294, hp = 710, atk = 30, crystal = 2, waves = { "minotaur", "skeleton" } },
+    { duration = 15, difficulty = 362, hp = 975, atk = 48, crystal = 2, waves = { "skeleton", "wolf" } },
+    { duration = 6.8, difficulty = 430, hp = 1980, atk = 68, crystal = 3, waves = { "golem", "twinSkeleton", "bull" } },
+    { duration = 7, difficulty = 498, hp = 3025, atk = 90, crystal = 3, waves = { "golem", "axeGoblin", "bomber" } },
+    { duration = 15, difficulty = 720, hp = 3810, atk = 114, crystal = 3, boss = "goblinBoss", waves = { "ghost", "axeGoblin", "goblinBoss", "wolf", "twinSkeleton" } },
+}
+
+Config.EQUIPMENT = {
+    { name = "练习弓", type = "弓", quality = "普通", icon = "image/nightgate/equipment/2_0e7ff0e3.png", damage = 1 },
+    { name = "木箭", type = "箭矢", quality = "普通", icon = "image/nightgate/equipment/4_1ee1c7db.png", damage = 1 },
+    { name = "学徒法杖", type = "法杖", quality = "普通", icon = "image/nightgate/equipment/5_28b35a21.png", damage = 2 },
+    { name = "铜戒指", type = "戒指", quality = "普通", icon = "image/nightgate/equipment/6_7b3bc124.png", wall = 5 },
+    { name = "精制弓", type = "弓", quality = "精良", icon = "image/nightgate/equipment/11_824c3b02.png", damage = 3 },
+    { name = "秘银箭", type = "箭矢", quality = "稀有", icon = "image/nightgate/equipment/12_5478f6dc.png", damage = 5 },
 }
 
 return Config

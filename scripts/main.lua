@@ -1,5 +1,5 @@
--- Nightgate Defense mobile vertical slice.
--- Based on templates/scaffold-2d.lua: pure NanoVG battlefield + urhox-libs/UI HUD.
+-- Nightgate Defense mobile port: central summon gate, four-wall defense.
+-- Battlefield custom drawing uses NanoVG; menus/HUD use urhox-libs/UI.
 
 local UI = require("urhox-libs/UI")
 local Battle = require("nightgate.Battle")
@@ -23,11 +23,7 @@ function Start()
     graphics.windowTitle = "Nightgate Defense"
     math.randomseed(os.time())
 
-    UI.Init({
-        theme = NightgateTheme,
-        scale = UI.Scale.DEFAULT,
-    })
-
+    UI.Init({ theme = NightgateTheme, scale = UI.Scale.DEFAULT })
     battle_ = Battle.New(Save.Load())
     battleRenderer_ = Renderer.New(battle_)
     appUI_ = AppUI.New(battle_)
@@ -36,8 +32,12 @@ function Start()
     SubscribeToEvent(battleRenderer_.context, "NanoVGRender", "HandleBattleRender")
     SubscribeToEvent("Update", "HandleUpdate")
     SubscribeToEvent("KeyDown", "HandleKeyDown")
+    SubscribeToEvent("MouseMove", "HandleMouseMove")
+    SubscribeToEvent("MouseButtonDown", "HandleMouseDown")
+    SubscribeToEvent("TouchBegin", "HandleTouchBegin")
+    SubscribeToEvent("TouchMove", "HandleTouchMove")
 
-    print("=== Nightgate Defense · TapTap mobile vertical slice started ===")
+    print("=== Nightgate Defense · four-wall mobile port started ===")
 end
 
 function Stop()
@@ -50,15 +50,23 @@ function Stop()
     end
 end
 
+local function setCursorFromPhysical(x, y)
+    if not battle_ then
+        return
+    end
+    local dpr = math.max(1, graphics:GetDPR())
+    battle_:SetCursor(x / dpr, y / dpr)
+end
+
 ---@param eventType string
 ---@param eventData UpdateEventData
 function HandleUpdate(eventType, eventData)
     local dt = eventData["TimeStep"]:GetFloat()
     audioManager_:Update(dt)
-    appUI_:Update(dt)
     if not appUI_:IsBlocking() then
         battle_:Update(dt)
     end
+    appUI_:Update(dt)
 
     local events = battle_:DrainEvents()
     for index = 1, #events do
@@ -80,21 +88,35 @@ function HandleBattleRender(eventType, eventData)
     battleRenderer_:Render()
 end
 
+function HandleMouseMove(eventType, eventData)
+    if battle_ and battle_.state == "running" then
+        setCursorFromPhysical(input.mousePosition.x, input.mousePosition.y)
+    end
+end
+
+function HandleMouseDown(eventType, eventData)
+    if eventData["Button"]:GetInt() == MOUSEB_LEFT then
+        setCursorFromPhysical(input.mousePosition.x, input.mousePosition.y)
+    end
+end
+
+function HandleTouchBegin(eventType, eventData)
+    setCursorFromPhysical(eventData["X"]:GetInt(), eventData["Y"]:GetInt())
+end
+
+function HandleTouchMove(eventType, eventData)
+    setCursorFromPhysical(eventData["X"]:GetInt(), eventData["Y"]:GetInt())
+end
+
 ---@param eventType string
 ---@param eventData KeyDownEventData
 function HandleKeyDown(eventType, eventData)
     local key = eventData["Key"]:GetInt()
-    if key == KEY_1 or key == KEY_Q then
-        battle_:CastSpell("volley")
-    elseif key == KEY_2 or key == KEY_W then
-        battle_:CastSpell("frost")
-    elseif key == KEY_3 or key == KEY_E then
-        battle_:CastSpell("ward")
-    elseif key == KEY_B or key == KEY_TAB then
-        appUI_:ToggleBook(not appUI_:IsBlocking())
-    elseif key == KEY_R and battle_.gameOver then
-        battle_:ResetRun()
-    elseif key == KEY_ESCAPE and appUI_:IsBlocking() then
-        appUI_:ToggleBook(false)
+    if key == KEY_ESCAPE and battle_.state == "running" then
+        battle_:ReturnHome()
+        appUI_:Refresh(true)
+    elseif key == KEY_SPACE and battle_.state ~= "running" then
+        battle_:StartNight()
+        appUI_:Refresh(true)
     end
 end
