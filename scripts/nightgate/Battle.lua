@@ -72,7 +72,8 @@ function Battle.New(saveData)
     self.inventory = Equipment.NormalizeInventory(saveData.inventory)
     self.equipment = Equipment.NormalizeEquipped(saveData.equipment)
     self.equipmentShards = math.max(0, math.floor(tonumber(saveData.equipmentShards) or 0))
-    self.speed = 1
+    self.prestigeCount = math.max(0, math.min(1, math.floor(tonumber(saveData.prestigeCount) or 0)))
+    self.speed = Config.GAME_TIME_SCALE
     self.events = {}
     self.dirtySave = false
     self.arena = { x = 210, y = 38, size = 440 }
@@ -104,6 +105,11 @@ function Battle:ClearTransient()
     self.runDrops = {}
     self.wallFlash = { 0, 0, 0, 0 }
     self.shake = 0
+    self.dragonAssistsRemaining = 0
+    self.dragonAssistTimer = 0
+    self.dragonAssistLife = 0
+    self.dragonAssistShotTimer = 0
+    self.dragonAssistType = 1
 end
 
 function Battle:SetArena(x, y, size)
@@ -171,7 +177,67 @@ function Battle:CycleArcher(sideIndex)
 end
 
 function Battle:IsFinalNightUnlocked()
-    return self.bestNight >= Config.CAMPAIGN_NIGHT_COUNT
+    return self.prestigeCount > 0
+end
+
+function Battle:CanPrestige()
+    if self.prestigeCount > 0 then
+        return false, "已经完成过转生"
+    end
+    if self.bestNight < Config.PRESTIGE_UNLOCK_NIGHT then
+        return false, "完成第 " .. tostring(Config.PRESTIGE_UNLOCK_NIGHT) .. " 晚后可转生"
+    end
+    return true
+end
+
+function Battle:ResetProgress(keepPrestige)
+    local prestigeCount = keepPrestige and self.prestigeCount or 0
+    self.gold = keepPrestige and 0 or 3
+    self.crystals = 0
+    self.equipmentShards = 0
+    self.bestNight = 1
+    self.nextNight = 1
+    self.finalDifficultyUnlocked = 0
+    self.finalDifficultySelected = 0
+    self.selectedArchers = {}
+    self.selectedHeroes = {}
+    self.skillLevels = {}
+    self.quickDamageLevel = 0
+    self.quickWallLevel = 0
+    self.inventory = Equipment.NormalizeInventory(nil)
+    self.equipment = Equipment.NormalizeEquipped(nil)
+    self.prestigeCount = prestigeCount
+    self.speed = Config.GAME_TIME_SCALE
+    self.state = "home"
+    self.activeMode = "campaign"
+    self.finalDifficulty = 0
+    self.night = nil
+    self.levelConfig = nil
+    self.cursor.visible = false
+    self:ClearTransient()
+    self.dirtySave = true
+end
+
+function Battle:StartNewSave()
+    self:ResetProgress(false)
+    self.resultMessage = "新存档已创建"
+    self.message = ""
+    self.messageTimer = 0
+    return true
+end
+
+function Battle:PerformPrestige()
+    local canPrestige, reason = self:CanPrestige()
+    if not canPrestige then
+        return false, reason
+    end
+    self.prestigeCount = 1
+    self:ResetProgress(true)
+    self.resultMessage = "已转生 · 永恒恩典生效"
+    self.message = self.resultMessage
+    self.messageTimer = 2.5
+    self:PushEvent("upgrade")
+    return true, self.resultMessage
 end
 
 function Battle:GetUnlockedHeroes()
@@ -286,6 +352,10 @@ function Battle:BeginLevel(levelConfig, mode)
     self.bossSpawned = false
     self.waveSpawnCounts = {}
     self.crystalRemaining = (self.levelConfig.crystal or 0) + math.floor(stats.extraCrystalMonsters or 0)
+    self.dragonAssistsRemaining = math.max(0, math.floor(stats.dragonAssist or 0))
+    self.dragonAssistTimer = 3.5 + math.random() * 2.5
+    self.dragonAssistLife = 0
+    self.dragonAssistShotTimer = 0
     self.runStartGold = self.gold
     self.runStartCrystals = self.crystals
     local averageDifficulty = 0
@@ -316,7 +386,7 @@ end
 function Battle:StartFinalNight(difficulty)
     difficulty = clamp(math.floor(tonumber(difficulty) or self.finalDifficultySelected or 0), 0, Config.MAX_FINAL_DIFFICULTY)
     if not self:IsFinalNightUnlocked() then
-        self.message = "通关第 30 晚后解锁最终之夜"
+        self.message = "完成一次转生后解锁最终之夜"
         self.messageTimer = 1.8
         return false
     end
@@ -816,6 +886,75 @@ function Battle:RandomCursorAttack()
     end
 end
 
+local DRAGON_ASSISTS = {
+    { name = "红龙", color = { 255, 91, 45, 255 }, penetration = 3 },
+    { name = "冰龙", color = { 92, 196, 255, 255 }, penetration = 5 },
+    { name = "土龙", color = { 212, 155, 71, 255 }, penetration = 5 },
+    { name = "雷龙", color = { 190, 111, 255, 255 }, penetration = 5 },
+}
+
+function Battle:StartDragonAssist()
+    if self.dragonAssistsRemaining <= 0 or #self.enemies == 0 then
+        return false
+    end
+    self.dragonAssistType = math.random(1, #DRAGON_ASSISTS)
+    self.dragonAssistLife = 10
+    self.dragonAssistShotTimer = 0
+    local assist = DRAGON_ASSISTS[self.dragonAssistType]
+    local cx = self.arena.x + self.arena.size * 0.5
+    local cy = self.arena.y + self.arena.size * 0.5
+    self.message = assist.name .. "降临 · 随机助战"
+    self.messageTimer = 2.2
+    self:AddRing(cx, cy, assist.color, 12, 118, 0.65, "dragon")
+    self:AddBurst(cx, cy, assist.color, 18, 125)
+    self:PushEvent("upgrade")
+    return true
+end
+
+function Battle:UpdateDragonAssist(dt)
+    if self.dragonAssistLife > 0 then
+        self.dragonAssistLife = math.max(0, self.dragonAssistLife - dt)
+        self.dragonAssistShotTimer = self.dragonAssistShotTimer - dt
+        if self.dragonAssistShotTimer <= 0 and #self.projectiles < Config.MAX_PROJECTILES then
+            local candidates = {}
+            for index = 1, #self.enemies do
+                if not self.enemies[index].dead then
+                    candidates[#candidates + 1] = self.enemies[index]
+                end
+            end
+            if #candidates > 0 then
+                local assist = DRAGON_ASSISTS[self.dragonAssistType]
+                local target = candidates[math.random(1, #candidates)]
+                local stats = self:GetStats()
+                self.projectiles[#self.projectiles + 1] = {
+                    x = self.arena.x + self.arena.size * 0.5,
+                    y = self.arena.y + self.arena.size * 0.5,
+                    target = target,
+                    side = target.side,
+                    damage = math.max(1, stats.cursorBase * 0.5) * stats.damageMultiplier,
+                    speed = 300,
+                    color = assist.color,
+                    penetration = 0,
+                    remainingPenetrations = assist.penetration,
+                    projectileSize = 2.2,
+                    life = 2.5,
+                    special = true,
+                }
+            end
+            self.dragonAssistShotTimer = self.dragonAssistShotTimer + 0.3
+        end
+        if self.dragonAssistLife <= 0 then
+            self.dragonAssistsRemaining = math.max(0, self.dragonAssistsRemaining - 1)
+            self.dragonAssistTimer = 4 + math.random() * 3
+        end
+    elseif self.dragonAssistsRemaining > 0 then
+        self.dragonAssistTimer = self.dragonAssistTimer - dt
+        if self.dragonAssistTimer <= 0 then
+            self:StartDragonAssist()
+        end
+    end
+end
+
 function Battle:TryUpgrade(id)
     local ok, message = Skills.TryUpgrade(self, id)
     self.message = message
@@ -916,13 +1055,17 @@ end
 
 function Battle:FinishVictory()
     self.state = "victory"
+    local stats = self:GetStats()
+    local levelConfig = self.levelConfig or {}
+    local earnedGold = math.max(0, self.gold - (self.runStartGold or self.gold))
+    local earnedCrystals = math.max(0, self.crystals - (self.runStartCrystals or self.crystals))
+    local goldBonusPercent = (levelConfig.settlementGoldBonus or 0) + (stats.goldSettlementBonus or 0)
+    local crystalBonusPercent = (levelConfig.settlementCrystalBonus or 0) + (stats.crystalSettlementBonus or 0)
+    local bonusGold = math.floor(earnedGold * goldBonusPercent / 100 + 0.5)
+    local bonusCrystals = math.floor(earnedCrystals * crystalBonusPercent / 100 + 0.5)
+    self.gold = self.gold + bonusGold
+    self.crystals = self.crystals + bonusCrystals
     if self.activeMode == "final" then
-        local earnedGold = math.max(0, self.gold - (self.runStartGold or self.gold))
-        local earnedCrystals = math.max(0, self.crystals - (self.runStartCrystals or self.crystals))
-        local bonusGold = math.floor(earnedGold * (self.levelConfig.settlementGoldBonus or 0) / 100 + 0.5)
-        local bonusCrystals = math.floor(earnedCrystals * (self.levelConfig.settlementCrystalBonus or 0) / 100 + 0.5)
-        self.gold = self.gold + bonusGold
-        self.crystals = self.crystals + bonusCrystals
         self.resultMessage = "最终之夜 · 难度 " .. tostring(self.finalDifficulty) .. " 通关"
         self.finalDifficultySelected = self.finalDifficulty
     else
@@ -1146,6 +1289,7 @@ function Battle:Update(timeStep)
         self.cursorTimer = Config.CURSOR.interval / stats.cursorSpeed
     end
 
+    self:UpdateDragonAssist(dt)
     self:UpdateProjectiles(dt)
     self:UpdateEnemies(dt)
 

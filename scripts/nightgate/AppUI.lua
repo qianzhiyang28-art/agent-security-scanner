@@ -6,6 +6,7 @@ local UIData = require("nightgate.OriginalUIData")
 local SkillCanvas = require("nightgate.SkillCanvas")
 local AnimatedButton = require("nightgate.AnimatedButton")
 local CharacterDetails = require("nightgate.CharacterDetails")
+local Save = require("nightgate.Save")
 
 local AppUI = {}
 AppUI.__index = AppUI
@@ -42,6 +43,21 @@ local EQUIPMENT_DETAIL_ACTION = EQUIPMENT_UI .. "detail_action_button.png"
 local TOPBAR_UI = "image/nightgate/ui/topbar/"
 local ROLE_LOCK = "image/nightgate/ui/lock.png"
 
+local RESOURCE_INFO = {
+    gold = {
+        title = "金币", icon = "image/nightgate/currency/asset_632cd9da.png",
+        description = "击杀怪物掉落\n\n用于强化技能树",
+    },
+    crystal = {
+        title = "晶石", icon = "image/nightgate/currency/asset_90278eb1.png",
+        description = "击杀晶石怪物、宝箱怪掉落\n\n用于快速强化",
+    },
+    shard = {
+        title = "装备碎片", icon = "image/nightgate/currency/asset_b85ca26f.png",
+        description = "通过分解未装备且未锁定的装备获得\n\n用于强化已经装配的装备",
+    },
+}
+
 local DIRECTION_IMAGES = {
     EQUIPMENT_UI .. "direction_up.png",
     EQUIPMENT_UI .. "direction_right.png",
@@ -77,6 +93,7 @@ function AppUI.New(battle)
     self.equipmentDrag = nil
     self.updateTimer = 0
     self.recycleConfirmTimer = 0
+    self.prestigeConfirmTimer = 0
     self.difficultySelected = battle.finalDifficultySelected or 0
     self.skillNodes = {}
     self.characterRows = {}
@@ -146,15 +163,38 @@ function AppUI:BuildMainMenu()
         fontSize = p(21), fontColor = WHITE, textAlign = "center", visible = false,
         backgroundColor = { 12, 8, 17, 225 }, borderColor = BORDER, borderWidth = p(2),
     }
+    self.newGameConfirm = UI.Panel {
+        visible = false, position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080),
+        backgroundColor = { 0, 0, 0, 205 },
+        children = {
+            UI.Panel {
+                position = "absolute", left = p(650), top = p(300), width = p(620), height = p(465),
+                backgroundImage = "image/nightgate/ui/popup_window.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT,
+                children = {
+                    UI.Label { text = "开始新游戏？", position = "absolute", left = p(95), top = p(52), width = p(430), height = p(52), fontSize = p(34), fontWeight = "bold", fontColor = WHITE, textAlign = "center" },
+                    UI.Label {
+                        text = "以下数据会全部重置：\n技能树、快速升级、装备、货币、存活天数、转生与天赋\n\n新存档建立后，原存档不可恢复。",
+                        position = "absolute", left = p(70), top = p(125), width = p(480), height = p(190),
+                        fontSize = p(22), fontColor = { 222, 205, 214, 255 }, textAlign = "center",
+                    },
+                    self:ImageButton("确认新存档", 80, 335, 210, 72, ORANGE_BUTTON, function()
+                        self.newGameConfirm:SetVisible(false)
+                        self:EnterGame(true)
+                    end),
+                    self:ImageButton("取消", 330, 335, 210, 72, GRAY_BUTTON, function() self.newGameConfirm:SetVisible(false) end),
+                },
+            },
+        },
+    }
     self.mainMenu = UI.Panel {
         position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080),
         backgroundImage = "image/nightgate/ui/home_reference_1920x1080.png", backgroundFit = "stretch",
         children = {
             transparentButton { position = "absolute", left = p(810), top = p(466), width = p(300), height = p(69), onClick = function() self:EnterGame() end },
-            transparentButton { position = "absolute", left = p(810), top = p(545), width = p(300), height = p(70), onClick = function() self:EnterGame(true) end },
+            transparentButton { position = "absolute", left = p(810), top = p(545), width = p(300), height = p(70), onClick = function() self.newGameConfirm:SetVisible(true) end },
             transparentButton { position = "absolute", left = p(810), top = p(626), width = p(300), height = p(69), onClick = function() self:ShowMainMenuMessage("设置功能将在移动端系统设置中生效") end },
             transparentButton { position = "absolute", left = p(810), top = p(705), width = p(300), height = p(70), onClick = function() self:ShowMainMenuMessage("请使用手机系统返回键退出游戏") end },
-            self.mainMenuMessage,
+            self.mainMenuMessage, self.newGameConfirm,
         },
     }
     return self.mainMenu
@@ -166,8 +206,15 @@ function AppUI:ShowMainMenuMessage(text)
 end
 
 function AppUI:EnterGame(newGame)
+    if newGame then
+        self.battle:StartNewSave()
+        Save.Store(self.battle)
+        self.selectedTab = "skills"
+        self.selectedSkill = nil
+        self.selectedEquip = nil
+        self.selectedInventory = nil
+    end
     self.screen = "game"
-    if newGame then self.battle.resultMessage = "新游戏" end
     self:Refresh(true)
 end
 
@@ -176,8 +223,9 @@ function AppUI:BuildTopBar()
     self.goldLabel = UI.Label { text = "0", position = "absolute", left = p(816), top = p(25), width = p(125), height = p(42), fontSize = p(27), fontColor = WHITE, textAlign = "left" }
     self.crystalLabel = UI.Label { text = "0", position = "absolute", left = p(1008), top = p(25), width = p(105), height = p(42), fontSize = p(27), fontColor = WHITE, textAlign = "left" }
     self.shardLabel = UI.Label { text = "0", position = "absolute", left = p(1193), top = p(25), width = p(105), height = p(42), fontSize = p(27), fontColor = WHITE, textAlign = "left" }
-    self.skillTabButton = self:ImageButton("技能树", 15, 15, 150, 70, BLUE_BUTTON, function() self.selectedTab = "skills"; self:Refresh(true) end)
-    self.equipTabButton = self:ImageButton("装备", 180, 15, 150, 70, BLUE_BUTTON, function() self.selectedTab = "equipment"; self:Refresh(true) end)
+    self.skillTabButton = self:ImageButton("技能树", 15, 15, 150, 70, BLUE_BUTTON, function() self.selectedTab = "skills"; self:HideResourceInfo(); self:Refresh(true) end)
+    self.equipTabButton = self:ImageButton("装备", 180, 15, 150, 70, BLUE_BUTTON, function() self.selectedTab = "equipment"; self:HideResourceInfo(); self:Refresh(true) end)
+    self.prestigeTabButton = self:ImageButton("转生", 510, 15, 150, 70, BLUE_BUTTON, function() self.selectedTab = "prestige"; self:HideResourceInfo(); self:Refresh(true) end)
     return UI.Panel {
         position = "absolute", left = 0, top = 0, width = p(1520), height = p(110),
         backgroundColor = { 7, 5, 9, 255 },
@@ -185,16 +233,112 @@ function AppUI:BuildTopBar()
             self.skillTabButton, self.equipTabButton,
             self:ImageButton("", 345, 15, 150, 70, BLUE_BUTTON, function() end),
             UI.Panel { position = "absolute", left = p(401.5), top = p(31.5), width = p(37), height = p(37), backgroundImage = TOPBAR_UI .. "lock.png", backgroundFit = "contain", backgroundColor = TRANSPARENT },
-            self:ImageButton("转生", 510, 15, 150, 70, BLUE_BUTTON, function() end),
+            self.prestigeTabButton,
             UI.Panel { position = "absolute", left = p(775), top = p(27), width = p(36), height = p(36), backgroundImage = "image/nightgate/currency/asset_632cd9da.png", backgroundFit = "contain" }, self.goldLabel,
             UI.Panel { position = "absolute", left = p(967), top = p(27), width = p(36), height = p(36), backgroundImage = "image/nightgate/currency/asset_90278eb1.png", backgroundFit = "contain" }, self.crystalLabel,
             UI.Panel { position = "absolute", left = p(1152), top = p(27), width = p(36), height = p(36), backgroundImage = "image/nightgate/currency/asset_b85ca26f.png", backgroundFit = "contain" }, self.shardLabel,
+            transparentButton { position = "absolute", left = p(760), top = p(12), width = p(185), height = p(70), onClick = function() self:ShowResourceInfo("gold") end },
+            transparentButton { position = "absolute", left = p(952), top = p(12), width = p(165), height = p(70), onClick = function() self:ShowResourceInfo("crystal") end },
+            transparentButton { position = "absolute", left = p(1137), top = p(12), width = p(165), height = p(70), onClick = function() self:ShowResourceInfo("shard") end },
             self:ImageButton("", 1360, 10, 43, 74, TOPBAR_UI .. "quest.png", function() self.screen = "mainmenu"; self:Refresh(true) end),
             self:ImageButton("", 1413, 10, 43, 74, TOPBAR_UI .. "options.png", function() self:ShowMainMenuMessage("设置功能将在移动端系统设置中生效") end),
             self:ImageButton("", 1466, 10, 43, 74, TOPBAR_UI .. "achievement.png", function() end),
             UI.Panel { position = "absolute", left = 0, top = p(98), width = p(1520), height = p(12), backgroundImage = TOPBAR_UI .. "separator.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT },
         },
     }
+end
+
+function AppUI:BuildResourceInfoModal()
+    local p = function(v) return self:P(v) end
+    self.resourceInfoIcon = UI.Panel {
+        position = "absolute", left = p(66), top = p(86), width = p(82), height = p(82),
+        backgroundFit = "contain", backgroundColor = TRANSPARENT,
+    }
+    self.resourceInfoTitle = UI.Label {
+        text = "装备碎片", position = "absolute", left = p(175), top = p(79), width = p(360), height = p(55),
+        fontSize = p(34), fontWeight = "bold", fontColor = GOLD,
+    }
+    self.resourceInfoDescription = UI.Label {
+        text = "", position = "absolute", left = p(175), top = p(145), width = p(385), height = p(150),
+        fontSize = p(23), fontColor = WHITE,
+    }
+    self.resourceInfoModal = UI.Panel {
+        visible = false, position = "absolute", left = p(720), top = p(125), width = p(620), height = p(365),
+        backgroundImage = "image/nightgate/ui/popup_window.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT,
+        children = {
+            self.resourceInfoIcon, self.resourceInfoTitle, self.resourceInfoDescription,
+            self:ImageButton("关闭", 210, 275, 200, 65, GRAY_BUTTON, function() self:HideResourceInfo() end),
+        },
+    }
+    return self.resourceInfoModal
+end
+
+function AppUI:ShowResourceInfo(key)
+    local info = RESOURCE_INFO[key]
+    if not info or not self.resourceInfoModal then return end
+    self.resourceInfoIcon:SetStyle({ backgroundImage = info.icon })
+    self.resourceInfoTitle:SetText(info.title)
+    self.resourceInfoDescription:SetText(info.description)
+    self.resourceInfoModal:SetVisible(true)
+end
+
+function AppUI:HideResourceInfo()
+    if self.resourceInfoModal then self.resourceInfoModal:SetVisible(false) end
+end
+
+function AppUI:BuildPrestigePage()
+    local p = function(v) return self:P(v) end
+    local blessingLines = {}
+    for index = 1, #Config.PRESTIGE_BLESSINGS do
+        local blessing = Config.PRESTIGE_BLESSINGS[index]
+        blessingLines[#blessingLines + 1] = "◆ " .. blessing.name .. "  +" .. tostring(blessing.value) .. blessing.suffix
+    end
+    self.prestigeStatusLabel = UI.Label {
+        text = "", position = "absolute", left = p(600), top = p(151), width = p(520), height = p(52),
+        fontSize = p(24), fontWeight = "bold", fontColor = GOLD, textAlign = "center",
+    }
+    self.prestigeConfirmButton = self:ImageButton("执行转生", 682, 785, 360, 78, ORANGE_BUTTON, function()
+        if self.prestigeConfirmTimer > 0 then
+            local ok, message = self.battle:PerformPrestige()
+            self.prestigeConfirmTimer = 0
+            if ok then Save.Store(self.battle) end
+            self.battle.message = message or "无法转生"
+            self.battle.messageTimer = 2.2
+        else
+            self.prestigeConfirmTimer = 3
+        end
+        self:Refresh(true)
+    end)
+    self.prestigePage = UI.Panel {
+        visible = false, position = "absolute", left = 0, top = p(110), width = p(1520), height = p(970),
+        backgroundColor = DARK,
+        children = {
+            UI.Panel {
+                position = "absolute", left = p(242), top = p(72), width = p(1040), height = p(820),
+                backgroundImage = "image/nightgate/ui/frame_square_256.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT,
+            },
+            UI.Label { text = "转生仪式", position = "absolute", left = p(570), top = p(94), width = p(390), height = p(62), fontSize = p(42), fontWeight = "bold", fontColor = WHITE, textAlign = "center" },
+            self.prestigeStatusLabel,
+            UI.Panel { position = "absolute", left = p(345), top = p(226), width = p(140), height = p(140), backgroundImage = "image/nightgate/achievements/prestiged_8b334685.png", backgroundFit = "contain", backgroundColor = TRANSPARENT },
+            UI.Label {
+                text = "执行转生仪式，献祭当前进度，\n换取永恒恩典并解锁最终之夜。",
+                position = "absolute", left = p(520), top = p(225), width = p(650), height = p(120),
+                fontSize = p(25), fontColor = WHITE, textAlign = "center",
+            },
+            UI.Label { text = "永恒恩典", position = "absolute", left = p(360), top = p(390), width = p(350), height = p(48), fontSize = p(30), fontWeight = "bold", fontColor = { 216, 168, 255, 255 } },
+            UI.Label {
+                text = table.concat(blessingLines, "\n"), position = "absolute", left = p(360), top = p(450), width = p(805), height = p(250),
+                fontSize = p(21), fontColor = { 205, 188, 222, 255 },
+            },
+            UI.Label {
+                text = "献祭代价：失去所有金币、装备、装备碎片、晶石、技能树与快速升级进度，返回第 1 晚。",
+                position = "absolute", left = p(335), top = p(715), width = p(855), height = p(55),
+                fontSize = p(20), fontColor = { 230, 96, 96, 255 }, textAlign = "center",
+            },
+            self.prestigeConfirmButton,
+        },
+    }
+    return self.prestigePage
 end
 
 function AppUI:BuildSkillPage()
@@ -403,9 +547,10 @@ function AppUI:BuildEquipmentDragGhost()
 end
 
 function AppUI:GetEquipmentDragScreenPoint(buttonWidget, event)
-    local layout = buttonWidget and buttonWidget:GetAbsoluteLayout() or nil
-    return (layout and layout.x or 0) + (event and event.x or 0),
-        (layout and layout.y or 0) + (event and event.y or 0)
+    -- urhox-libs/UI pointer events already use logical screen coordinates, the
+    -- same space returned by GetAbsoluteLayout(). Adding the button position a
+    -- second time caused the drag ghost and drop hit test to drift away.
+    return event and event.x or 0, event and event.y or 0
 end
 
 function AppUI:PositionEquipmentDragGhost(screenX, screenY)
@@ -811,7 +956,10 @@ function AppUI:Build()
     local p = function(v) return self:P(v) end
     self.gameOverlay = UI.Panel {
         visible = false, position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080), backgroundColor = DARK,
-        children = { self:BuildSkillPage(), self:BuildEquipmentPage(), self:BuildTopBar(), self:BuildQuickPanel(), self:BuildEquipmentDragGhost() },
+        children = {
+            self:BuildSkillPage(), self:BuildEquipmentPage(), self:BuildPrestigePage(),
+            self:BuildTopBar(), self:BuildQuickPanel(), self:BuildEquipmentDragGhost(), self:BuildResourceInfoModal(),
+        },
     }
     self.characterDetails = CharacterDetails.New(self)
     self.designRoot = UI.Panel {
@@ -1051,6 +1199,20 @@ function AppUI:RefreshResultModal()
     self.resultReplayButton:SetText(isVictory and (self.battle.activeMode == "final" and "再次挑战" or "下一夜") or "重新挑战")
 end
 
+function AppUI:RefreshPrestige()
+    if not self.prestigePage then return end
+    local canPrestige, reason = self.battle:CanPrestige()
+    if self.battle.prestigeCount > 0 then
+        self.prestigeStatusLabel:SetText("已转生 · 永恒恩典永久生效 · 最终之夜已解锁")
+    elseif canPrestige then
+        self.prestigeStatusLabel:SetText("转生条件已满足")
+    else
+        self.prestigeStatusLabel:SetText(reason or "尚未满足转生条件")
+    end
+    self.prestigeConfirmButton:SetDisabled(not canPrestige)
+    self.prestigeConfirmButton:SetText(self.prestigeConfirmTimer > 0 and "再次确认转生" or (self.battle.prestigeCount > 0 and "已转生" or "执行转生"))
+end
+
 function AppUI:Refresh(force)
     if not force and self.updateTimer > 0 then return end
     local running = self.battle.state == "running"
@@ -1059,8 +1221,10 @@ function AppUI:Refresh(force)
     self.battleHUD:SetVisible(running)
     self.skillPage:SetVisible(self.selectedTab == "skills")
     self.equipmentPage:SetVisible(self.selectedTab == "equipment")
+    self.prestigePage:SetVisible(self.selectedTab == "prestige")
     self.skillTabButton:SetStyle({ backgroundImage = BLUE_BUTTON })
     self.equipTabButton:SetStyle({ backgroundImage = BLUE_BUTTON })
+    self.prestigeTabButton:SetStyle({ backgroundImage = BLUE_BUTTON })
     self.goldLabel:SetText(tostring(math.floor(self.battle.gold)))
     self.crystalLabel:SetText(tostring(math.floor(self.battle.crystals)))
     self.shardLabel:SetText(tostring(math.floor(self.battle.equipmentShards)))
@@ -1091,6 +1255,8 @@ function AppUI:Refresh(force)
     self:RefreshEquipment()
     self:RefreshDifficultyModal()
     self:RefreshResultModal()
+    self:RefreshPrestige()
+    if running or self.screen ~= "game" then self:HideResourceInfo() end
     if self.characterDetails then
         if running or self.selectedTab ~= "equipment" then self.characterDetails:Close() else self.characterDetails:Refresh() end
     end
@@ -1100,6 +1266,7 @@ end
 function AppUI:Update(dt)
     self.updateTimer = math.max(0, self.updateTimer - dt)
     self.recycleConfirmTimer = math.max(0, self.recycleConfirmTimer - dt)
+    self.prestigeConfirmTimer = math.max(0, self.prestigeConfirmTimer - dt)
     self:Refresh(false)
 end
 

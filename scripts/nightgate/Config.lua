@@ -12,6 +12,11 @@ Config.MAX_PROJECTILES = 260
 Config.MAX_PARTICLES = 260
 Config.MAX_FLOATING_TEXT = 70
 
+-- The desktop demo's tables are authored around a slower presentation than the
+-- mobile runtime produced at 1.0. Apply one shared simulation scale so movement,
+-- spawning, attacks, projectiles, pickups and battle VFX stay in sync.
+Config.GAME_TIME_SCALE = 0.58
+
 Config.COLORS = {
     ink = { 13, 12, 18, 255 },
     panel = { 35, 32, 39, 248 },
@@ -96,6 +101,21 @@ Config.CURSOR = {
 -- Keep the recovered level budgets intact while giving the first three nights
 -- more breathing room on a touch screen. Later nights use the original pace.
 Config.EARLY_SPAWN_MULTIPLIER = { [1] = 1.25, [2] = 1.16, [3] = 1.08 }
+
+-- Recovered verbatim from battle_tbprestige.json. Rebirth is a one-time demo
+-- ritual after Night 10; the listed attributes are permanent Eternal Grace.
+Config.PRESTIGE_UNLOCK_NIGHT = 10
+Config.PRESTIGE_BLESSINGS = {
+    { attribute = 64, value = 50, name = "结算金币额外获得", suffix = "%" },
+    { attribute = 65, value = 50, name = "结算晶石额外获得", suffix = "%" },
+    { attribute = 59, value = 2, name = "每晚额外召唤晶石怪", suffix = "" },
+    { attribute = 7, value = 10, name = "城墙闪避", suffix = "%" },
+    { attribute = 30, value = 10, name = "指针造成两次伤害概率", suffix = "%" },
+    { attribute = 28, value = 15, name = "指针作用范围加成", suffix = "%" },
+    { attribute = 34, value = 5, name = "弓箭手进入狂暴状态概率", suffix = "%" },
+    { attribute = 35, value = 50, name = "箭矢对 Boss 增伤", suffix = "%" },
+    { attribute = 66, value = 1, name = "随机召龙助战", suffix = "" },
+}
 
 -- Original demo monster values (battle_tbmonster.json).
 Config.MONSTERS = {

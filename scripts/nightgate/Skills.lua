@@ -265,6 +265,12 @@ local function addAttribute(stats, attribute, value)
         stats.crystalQualityChance = stats.crystalQualityChance + value / 100
     elseif attribute == 63 then
         stats.normalCrystalChance = stats.normalCrystalChance + value / 100
+    elseif attribute == 64 then
+        stats.goldSettlementBonus = stats.goldSettlementBonus + value
+    elseif attribute == 65 then
+        stats.crystalSettlementBonus = stats.crystalSettlementBonus + value
+    elseif attribute == 66 then
+        stats.dragonAssist = stats.dragonAssist + value
     elseif attribute == 69 then
         stats.archerEileenPassiveUnlocked = value > 0 or stats.archerEileenPassiveUnlocked
     elseif attribute == 70 then
@@ -347,6 +353,9 @@ function Skills.GetStats(battle)
         materialDoubleChance = 0,
         crystalQualityChance = 0,
         normalCrystalChance = 0,
+        goldSettlementBonus = 0,
+        crystalSettlementBonus = 0,
+        dragonAssist = 0,
         archerEileenPassiveUnlocked = false,
         archerMiaUnlocked = false,
         explosiveArrowUnlocked = false,
@@ -357,6 +366,12 @@ function Skills.GetStats(battle)
         local level = math.min(Skills.GetLevel(levels, definition.id), #definition.values)
         for valueIndex = 1, level do
             addAttribute(stats, definition.attribute, definition.values[valueIndex])
+        end
+    end
+    if math.floor(tonumber(battle.prestigeCount) or 0) > 0 then
+        for index = 1, #Config.PRESTIGE_BLESSINGS do
+            local blessing = Config.PRESTIGE_BLESSINGS[index]
+            addAttribute(stats, blessing.attribute, blessing.value)
         end
     end
     stats.unlockedHeroes = Skills.GetUnlockedHeroes(levels)

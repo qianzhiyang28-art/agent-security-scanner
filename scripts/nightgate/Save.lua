@@ -13,6 +13,7 @@ local function normalize(data)
     data.equipmentShards = math.max(0, math.floor(tonumber(data.equipmentShards) or 0))
     data.finalDifficultyUnlocked = math.max(0, math.floor(tonumber(data.finalDifficultyUnlocked) or 0))
     data.finalDifficultySelected = math.max(0, math.floor(tonumber(data.finalDifficultySelected) or 0))
+    data.prestigeCount = math.max(0, math.min(1, math.floor(tonumber(data.prestigeCount) or 0)))
     data.selectedArchers = type(data.selectedArchers) == "table" and data.selectedArchers or {}
     data.selectedHeroes = type(data.selectedHeroes) == "table" and data.selectedHeroes or {}
     data.skillLevels = type(data.skillLevels) == "table" and data.skillLevels or {}
@@ -50,6 +51,7 @@ function Save.Store(battle)
         equipmentShards = math.floor(battle.equipmentShards),
         finalDifficultyUnlocked = math.floor(battle.finalDifficultyUnlocked),
         finalDifficultySelected = math.floor(battle.finalDifficultySelected),
+        prestigeCount = math.floor(battle.prestigeCount or 0),
         selectedArchers = battle.selectedArchers,
         selectedHeroes = battle.selectedHeroes,
         skillLevels = battle.skillLevels,

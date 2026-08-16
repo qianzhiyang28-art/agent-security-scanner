@@ -224,9 +224,34 @@ function SelfTest.Run()
     campaignEnd.night = 30
     campaignEnd.activeMode = "campaign"
     campaignEnd:FinishVictory()
-    check(campaignEnd:IsFinalNightUnlocked() and campaignEnd.nextNight == 30, "通关第30夜必须解锁最终之夜")
+    check(not campaignEnd:IsFinalNightUnlocked() and campaignEnd.nextNight == 30, "最终之夜必须由原作转生仪式解锁，而非直接通关第30夜")
 
-    local finalBattle = Battle.New({ bestNight = 30, finalDifficultyUnlocked = 1, finalDifficultySelected = 1 })
+    local prestigeBattle = Battle.New({
+        bestNight = 10, nextNight = 11, gold = 123, crystals = 17, equipmentShards = 9,
+        quickDamageLevel = 3, quickWallLevel = 2, skillLevels = { ["1_1_1"] = 1 },
+        inventory = { { id = 1000 } },
+    })
+    check(prestigeBattle:CanPrestige(), "完成第10夜后必须满足转生条件")
+    check(prestigeBattle:PerformPrestige(), "满足条件时必须可以执行转生")
+    check(prestigeBattle.prestigeCount == 1 and prestigeBattle:IsFinalNightUnlocked(), "转生后必须永久记录状态并解锁最终之夜")
+    check(prestigeBattle.gold == 0 and prestigeBattle.crystals == 0 and prestigeBattle.equipmentShards == 0
+        and #prestigeBattle.inventory == 0 and next(prestigeBattle.skillLevels) == nil
+        and prestigeBattle.quickDamageLevel == 0 and prestigeBattle.quickWallLevel == 0 and prestigeBattle.nextNight == 1,
+        "转生必须献祭货币、装备、技能树和快速升级并返回第1夜")
+    local prestigeStats = prestigeBattle:GetStats()
+    check(prestigeStats.goldSettlementBonus == 50 and prestigeStats.crystalSettlementBonus == 50
+        and prestigeStats.extraCrystalMonsters == 2 and closeTo(prestigeStats.wallDodge, 0.1)
+        and closeTo(prestigeStats.cursorDoubleChance, 0.1) and closeTo(prestigeStats.cursorRadiusBonus, 0.15)
+        and closeTo(prestigeStats.archerBerserkChance, 0.05) and closeTo(prestigeStats.archerBossBonus, 0.5)
+        and prestigeStats.dragonAssist == 1, "转生后九项永恒恩典必须全部进入战斗属性")
+
+    local freshSaveBattle = Battle.New({ prestigeCount = 1, gold = 99, crystals = 8, equipmentShards = 4, bestNight = 20, skillLevels = { ["1_1_1"] = 2 } })
+    freshSaveBattle:StartNewSave()
+    check(freshSaveBattle.prestigeCount == 0 and freshSaveBattle.gold == 3 and freshSaveBattle.crystals == 0
+        and freshSaveBattle.equipmentShards == 0 and freshSaveBattle.bestNight == 1 and freshSaveBattle.nextNight == 1
+        and next(freshSaveBattle.skillLevels) == nil, "新游戏必须建立完全独立的新存档并清除转生状态")
+
+    local finalBattle = Battle.New({ prestigeCount = 1, finalDifficultyUnlocked = 1, finalDifficultySelected = 1 })
     check(finalBattle:StartFinalNight(1), "已解锁的最终之夜难度必须可进入")
     check(finalBattle.levelConfig.difficulty == 1300 and finalBattle.levelConfig.hp == 5100 and finalBattle.levelConfig.atk == 400, "最终难度1必须应用原表难度、血量与攻击加成")
     check(finalBattle.levelConfig.moveSpeed == 10 and finalBattle.levelConfig.crystal == 10 and finalBattle.levelConfig.dropRateBonus == 20, "最终难度1必须应用移速、晶石与装备掉率加成")
@@ -244,7 +269,7 @@ function SelfTest.Run()
     end
     check(bossSpawned, "第26夜原表哥布林王波次必须保证生成")
 
-    local finalBossBattle = Battle.New({ bestNight = 30, finalDifficultyUnlocked = 0 })
+    local finalBossBattle = Battle.New({ prestigeCount = 1, finalDifficultyUnlocked = 0 })
     finalBossBattle:StartFinalNight(0)
     local finalBossIds = {}
     spawnGuard = 0
@@ -307,6 +332,7 @@ function SelfTest.Run()
     check(closeTo(stats.globalCrit, 0.02), "黑木弓暴击率+2%应进入战斗属性")
 
     check(Config.CURSOR.interval >= 0.9, "手机端指针基础攻击间隔必须放慢到可辨识扩张圆环的节奏")
+    check(Config.GAME_TIME_SCALE <= 0.6 and closeTo(Battle.New({}).speed, Config.GAME_TIME_SCALE), "战斗必须使用统一慢速时间倍率，避免局部系统呈现二倍速")
     local pacingBattle = Battle.New({ nextNight = 1 })
     pacingBattle:StartNight()
     check(pacingBattle.spawnInterval > Config.LEVELS[1].duration / Config.LEVELS[1].difficulty, "第一夜刷怪间隔必须比原始预算换算值更舒缓")
