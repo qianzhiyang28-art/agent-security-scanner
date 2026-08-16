@@ -103,6 +103,7 @@ function Battle:ClearTransient()
     self.wallRegenTimer = 4
     self.equipmentDrops = 0
     self.runDrops = {}
+    ---@type number[]
     self.wallFlash = { 0, 0, 0, 0 }
     self.shake = 0
     self.dragonAssistsRemaining = 0
@@ -1203,7 +1204,8 @@ function Battle:UpdateVFX(dt)
     self:UpdateCoinPickups(dt)
     self.shake = math.max(0, self.shake - dt * 18)
     for index = 1, 4 do
-        self.wallFlash[index] = math.max(0, self.wallFlash[index] - dt)
+        local flash = tonumber(self.wallFlash[index]) or 0
+        self.wallFlash[index] = math.max(0, flash - dt)
     end
     for index = #self.particles, 1, -1 do
         local particle = self.particles[index]

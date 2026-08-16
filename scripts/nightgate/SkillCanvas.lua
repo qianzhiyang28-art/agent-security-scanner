@@ -108,6 +108,7 @@ function SkillCanvas:FindNode(pointerX, pointerY)
     return nil
 end
 
+---@return boolean
 function SkillCanvas:OnPointerDown(event)
     Widget.OnPointerDown(self, event)
     if event.button == PointerEvent.Button.Left or event.button == nil then
@@ -117,8 +118,10 @@ function SkillCanvas:OnPointerDown(event)
         self.lastY_ = event.y
         return true
     end
+    return false
 end
 
+---@return boolean
 function SkillCanvas:OnPointerMove(event)
     Widget.OnPointerMove(self, event)
     if self.dragging_ then
@@ -132,8 +135,10 @@ function SkillCanvas:OnPointerMove(event)
         return true
     end
     self:SetHovered(self:FindNode(event.x, event.y))
+    return false
 end
 
+---@return boolean
 function SkillCanvas:OnPointerUp(event)
     Widget.OnPointerUp(self, event)
     if self.dragging_ then
@@ -146,6 +151,7 @@ function SkillCanvas:OnPointerUp(event)
         end
         return true
     end
+    return false
 end
 
 function SkillCanvas:OnPointerLeave(event)

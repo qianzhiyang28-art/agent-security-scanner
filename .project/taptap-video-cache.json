@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "entries": [
+    {
+      "source": "https://tapcode-sce.spark.xd.com/videos/13ffde4f-69ea-42f3-8f5b-5302b223fc0b/1786887723990-uploaded_dbad4739.mp4",
+      "source_type": "remote",
+      "video_id": 5835512,
+      "sha256": "fbd4aabb78e66cfa6a161401f519b3a08c42af02dc5798f42f629b9dc09c0f7d",
+      "etag": "\"84E91B9DBF6B4EA5C43C86C7C9619981\"",
+      "last_modified": "Sun, 16 Aug 2026 13:42:14 GMT",
+      "content_length": 21275496
+    }
+  ]
+}
