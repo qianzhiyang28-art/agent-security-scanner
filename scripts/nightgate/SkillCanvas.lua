@@ -33,6 +33,8 @@ function SkillCanvas:Init(props)
     self.dragDistance_ = 0
     self.lastX_ = 0
     self.lastY_ = 0
+    self.minPanX_ = props.minPanX or -80
+    self.maxPanX_ = props.maxPanX or 80
     self.minPanY_ = props.minPanY or -560
     self.maxPanY_ = props.maxPanY or 0
     Widget.Init(self, props)
@@ -52,7 +54,7 @@ function SkillCanvas:SetSelected(id)
 end
 
 function SkillCanvas:SetPan(x, y)
-    local nextX = math.max(-80, math.min(80, x or 0))
+    local nextX = math.max(self.minPanX_, math.min(self.maxPanX_, x or 0))
     local nextY = math.max(self.minPanY_, math.min(self.maxPanY_, y or 0))
     local changed = nextX ~= self.panX_ or nextY ~= self.panY_
     self.panX_ = nextX

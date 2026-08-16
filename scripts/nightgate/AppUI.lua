@@ -4,6 +4,7 @@ local Skills = require("nightgate.Skills")
 local Equipment = require("nightgate.Equipment")
 local UIData = require("nightgate.OriginalUIData")
 local SkillCanvas = require("nightgate.SkillCanvas")
+local AnimatedButton = require("nightgate.AnimatedButton")
 
 local AppUI = {}
 AppUI.__index = AppUI
@@ -53,7 +54,7 @@ local function transparentButton(props)
     props.borderWidth = 0
     props.backgroundImageOpacity = 0
     props.text = props.text or ""
-    return UI.Button(props)
+    return AnimatedButton(props)
 end
 
 function AppUI.New(battle)
@@ -100,7 +101,7 @@ function AppUI:ImageButton(text, x, y, w, h, image, onClick)
     props.borderWidth = 0
     props.padding = 0
     props.onClick = onClick
-    return UI.Button(props)
+    return AnimatedButton(props)
 end
 
 function AppUI:GetSkillNode(skillId)
@@ -194,21 +195,23 @@ end
 
 function AppUI:BuildSkillPage()
     local p = function(v) return self:P(v) end
+    local treeScale = UIData.skillPrefabScale * (4 / 3)
+    local nodeSize = UIData.skillNodeSize * (4 / 3)
     for index = 1, #Skills.Definitions do
         local definition = Skills.Definitions[index]
         local source = UIData.skillPositions[definition.id]
         if source then
             self.skillNodes[#self.skillNodes + 1] = {
                 id = definition.id, definition = definition, icon = definition.icon, parents = definition.parents, demoLimit = source[3],
-                x = p(UIData.skillOriginX - UIData.skillNodeSize * 0.5 + source[1] * UIData.skillPrefabScale),
-                y = p(UIData.skillOriginY - UIData.topBarHeight - UIData.skillNodeSize * 0.5 - source[2] * UIData.skillPrefabScale),
-                size = p(UIData.skillNodeSize), state = "locked", level = 0, revealed = #definition.parents == 0,
+                x = p(UIData.skillOriginX - nodeSize * 0.5 + source[1] * treeScale),
+                y = p(UIData.skillOriginY - UIData.topBarHeight - nodeSize * 0.5 - source[2] * treeScale),
+                size = p(nodeSize), state = "locked", level = 0, revealed = #definition.parents == 0,
             }
         end
     end
     self.skillCanvas = SkillCanvas {
         position = "absolute", left = 0, top = p(110), width = p(1520), height = p(970), nodes = self.skillNodes,
-        minPanY = p(-570), maxPanY = 0,
+        minPanX = p(-240), maxPanX = p(240), minPanY = p(-620), maxPanY = p(360),
         onPanChanged = function()
             if self.selectedSkill and self.skillDetail and self.skillDetail.props.visible then
                 local definition = Skills.GetDefinition(self.selectedSkill)
@@ -292,7 +295,7 @@ function AppUI:BuildCharacterRow(index)
     else
         portraitProps.onClick = function() self.battle:CycleArcher(data.wall); self:Refresh(true) end
     end
-    portrait = UI.Button(portraitProps)
+    portrait = AnimatedButton(portraitProps)
     self.characterRows[index].portrait = portrait
     local direction = UI.Panel { position = "absolute", left = p(4), top = p(8), width = p(31), height = p(23), backgroundImage = DIRECTION_IMAGES[data.wall], backgroundFit = "contain", backgroundColor = TRANSPARENT }
     local tip = UI.Panel { position = "absolute", left = p(97), top = p(18), width = p(30), height = p(30), backgroundImage = EQUIPMENT_UI .. "character_tip.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
