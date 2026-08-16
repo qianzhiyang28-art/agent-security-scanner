@@ -14,7 +14,8 @@
     "collection_type": "sce",
     "trial_note": "<developer's note>",
     "app_platforms": "1,2",
-    "developer_id": 430147
+    "developer_id": 430147,
+    "gameplay_demo_video_source": "https://tapcode-sce.spark.xd.com/videos/13ffde4f-69ea-42f3-8f5b-5302b223fc0b/1786887723990-uploaded_dbad4739.mp4"
   },
   "assets": {
     "icon": "./game_material/ICON_2026-08-16T13-31-33_01.png",
@@ -33,10 +34,10 @@
     "promotional_image_url": "https://tapcode-sce.spark.xd.com/assets/game_material/夜门防线/PROMO_2026-08-16T13-31-33_01.jpg",
     "cover_horizontal": "./game_material/COVER_HORIZONTAL_2026-08-16T13-32-50_01.png",
     "cover_horizontal_url": "https://tapcode-sce.spark.xd.com/assets/game_material/夜门防线/COVER_HORIZONTAL_2026-08-16T13-32-50_01.png",
-    "cover_vertical": "./game_material/COVER_VERTICAL_2026-08-16T13-33-51_01.png",
-    "cover_vertical_url": "https://tapcode-sce.spark.xd.com/assets/game_material/夜门防线/COVER_VERTICAL_2026-08-16T13-33-51_01.png"
+    "cover_vertical": "./game_material/cover_vertical.png",
+    "cover_vertical_url": "https://tapcode-sce.spark.xd.com/assets/game_material/p_cjwc/cover_vertical.png"
   },
   "metadata": {
-    "updated_at": "2026-08-16T13:33:53.132Z"
+    "updated_at": "2026-08-16T13:44:27.884Z"
   }
 }
