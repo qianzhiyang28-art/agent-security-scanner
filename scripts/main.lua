@@ -21,7 +21,7 @@ local audioManager_ = nil
 local saveTimer_ = 0
 
 function Start()
-    graphics.windowTitle = "Nightgate Defense"
+    graphics.windowTitle = "夜门防线"
     math.randomseed(os.time())
 
     UI.Init({ theme = NightgateTheme, scale = UI.Scale.DEFAULT })

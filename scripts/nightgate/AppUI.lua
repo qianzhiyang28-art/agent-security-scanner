@@ -188,7 +188,7 @@ function AppUI:BuildMainMenu()
     }
     self.mainMenu = UI.Panel {
         position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080),
-        backgroundImage = "image/nightgate/ui/home_reference_1920x1080.png", backgroundFit = "stretch",
+        backgroundImage = "image/nightgate/ui/home_cn_clean.png", backgroundFit = "stretch",
         children = {
             transparentButton { position = "absolute", left = p(810), top = p(466), width = p(300), height = p(69), onClick = function() self:EnterGame() end },
             transparentButton { position = "absolute", left = p(810), top = p(545), width = p(300), height = p(70), onClick = function() self.newGameConfirm:SetVisible(true) end },
