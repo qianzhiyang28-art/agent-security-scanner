@@ -5,6 +5,7 @@ local Equipment = require("nightgate.Equipment")
 local UIData = require("nightgate.OriginalUIData")
 local SkillCanvas = require("nightgate.SkillCanvas")
 local AnimatedButton = require("nightgate.AnimatedButton")
+local CharacterDetails = require("nightgate.CharacterDetails")
 
 local AppUI = {}
 AppUI.__index = AppUI
@@ -68,9 +69,12 @@ function AppUI.New(battle)
     self.screen = "mainmenu"
     self.selectedTab = "skills"
     self.selectedSkill = nil
+    self.pinnedSkill = nil
+    self.hoveredSkill = nil
     self.selectedEquip = nil
     self.selectedInventory = nil
     self.equipmentDetailTarget = nil
+    self.equipmentDrag = nil
     self.updateTimer = 0
     self.recycleConfirmTimer = 0
     self.difficultySelected = battle.finalDifficultySelected or 0
@@ -223,13 +227,20 @@ function AppUI:BuildSkillPage()
         end,
         onNodeClick = function(node)
             if not node.revealed then return end
-            if self.selectedSkill == node.id and self.skillDetail.props.visible then
+            if self.hoveredSkill == node.id or self.pinnedSkill == node.id then
                 self.battle:TryUpgrade(node.id)
             else
+                self.pinnedSkill = node.id
                 self.selectedSkill = node.id
                 self.skillDetail:SetVisible(true)
             end
             self:Refresh(true)
+        end,
+        onNodeHover = function(node)
+            self.hoveredSkill = node and node.id or nil
+            self.selectedSkill = self.hoveredSkill or self.pinnedSkill
+            self.skillDetail:SetVisible(self.selectedSkill ~= nil)
+            self:RefreshSkillTree()
         end,
     }
     self.skillDetailTitle = UI.Label { text = "", pointerEvents = "none", position = "absolute", left = p(8), top = p(8), width = p(338), height = p(43), fontSize = p(20), fontWeight = "bold", fontColor = { 163, 168, 255, 255 }, textAlign = "center" }
@@ -298,7 +309,11 @@ function AppUI:BuildCharacterRow(index)
     portrait = AnimatedButton(portraitProps)
     self.characterRows[index].portrait = portrait
     local direction = UI.Panel { position = "absolute", left = p(4), top = p(8), width = p(31), height = p(23), backgroundImage = DIRECTION_IMAGES[data.wall], backgroundFit = "contain", backgroundColor = TRANSPARENT }
-    local tip = UI.Panel { position = "absolute", left = p(97), top = p(18), width = p(30), height = p(30), backgroundImage = EQUIPMENT_UI .. "character_tip.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    local tip = AnimatedButton {
+        position = "absolute", left = p(97), top = p(18), width = p(30), height = p(30), text = "",
+        backgroundImage = EQUIPMENT_UI .. "character_tip.png", backgroundFit = "contain", backgroundColor = TRANSPARENT, borderWidth = 0,
+        onClick = function() if self.characterDetails then self.characterDetails:Open(index) end end,
+    }
     local change = UI.Panel { position = "absolute", left = p(100), top = p(74), width = p(24), height = p(21), backgroundImage = EQUIPMENT_UI .. "character_change.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
     local roleLock = UI.Panel { visible = false, pointerEvents = "none", position = "absolute", left = p(50), top = p(40), width = p(54), height = p(54), backgroundImage = ROLE_LOCK, backgroundFit = "contain", backgroundColor = TRANSPARENT }
     local lockLabel = UI.Label { text = "未解锁", pointerEvents = "none", position = "absolute", left = p(8), top = p(94), width = p(128), height = p(20), fontSize = p(12), fontColor = { 215, 94, 88, 255 }, textAlign = "center" }
@@ -348,6 +363,10 @@ function AppUI:BuildInventory()
             end,
             onDoubleTap = function() self:OpenEquipmentDetail({ kind = "inventory", index = slot }) end,
             onLongPress = function() self:OpenEquipmentDetail({ kind = "inventory", index = slot }) end,
+            onDragStart = function(_, event) return self:StartEquipmentDrag(slot, event) end,
+            onDragMove = function(_, event) self:MoveEquipmentDrag(event) end,
+            onDragEnd = function(_, event) self:EndEquipmentDrag(event) end,
+            onDragCancel = function() self:CancelEquipmentDrag() end,
         }
         local root = UI.Panel {
             visible = false, position = "absolute", left = p(28 + col * 94), top = p(23 + row * 95), width = p(86), height = p(86),
@@ -363,6 +382,116 @@ function AppUI:BuildInventory()
     self.inventoryCount = UI.Label { text = "", visible = false, position = "absolute", right = p(22), top = p(5), width = p(150), height = p(28), fontSize = p(17), fontColor = MUTED, textAlign = "right" }
     children[#children + 1] = self.inventoryCount
     return UI.Panel { position = "absolute", left = p(350), top = p(120), width = p(1170), height = p(862), backgroundColor = { 12, 8, 16, 255 }, children = children }
+end
+
+function AppUI:BuildEquipmentDragGhost()
+    local p = function(v) return self:P(v) end
+    self.equipmentDragGhostIcon = UI.Panel {
+        pointerEvents = "none", position = "absolute", left = p(18), top = p(18), width = p(60), height = p(60),
+        backgroundFit = "contain", backgroundColor = TRANSPARENT,
+    }
+    self.equipmentDragGhost = UI.Panel {
+        pointerEvents = "none", visible = false, position = "absolute", left = 0, top = 0, width = p(96), height = p(96),
+        backgroundImage = EQUIPMENT_CELL_BG, backgroundFit = "stretch", backgroundColor = { 12, 8, 16, 235 },
+        borderColor = WHITE, borderWidth = p(3),
+        children = {
+            UI.Panel { pointerEvents = "none", position = "absolute", left = 0, top = 0, width = p(96), height = p(96), backgroundImage = EQUIPMENT_CELL_BORDER, backgroundFit = "stretch", backgroundColor = TRANSPARENT },
+            self.equipmentDragGhostIcon,
+        },
+    }
+    return self.equipmentDragGhost
+end
+
+function AppUI:PositionEquipmentDragGhost(event)
+    if not self.equipmentDragGhost or not event then return end
+    local layout = self.gameOverlay and self.gameOverlay:GetAbsoluteLayout() or nil
+    local left = event.x - (layout and layout.x or self.offsetX) - self:P(48)
+    local top = event.y - (layout and layout.y or self.offsetY) - self:P(48)
+    self.equipmentDragGhost:SetStyle({ left = left, top = top })
+end
+
+function AppUI:FindEquipmentDropTarget(x, y)
+    for rowIndex = 1, #self.characterRows do
+        local row = self.characterRows[rowIndex]
+        for slot = 1, 2 do
+            local cell = row.slots[slot]
+            local layout = cell.root:GetAbsoluteLayout()
+            if layout and x >= layout.x and x <= layout.x + layout.w and y >= layout.y and y <= layout.y + layout.h then
+                return { row = row, cell = cell, slot = slot, wall = row.data.wall, role = row.data.role }
+            end
+        end
+    end
+    return nil
+end
+
+function AppUI:ClearEquipmentDragHover()
+    local target = self.equipmentDragHover
+    if not target then return end
+    local selected = self.selectedEquip and self.selectedEquip.wall == target.wall
+        and self.selectedEquip.role == target.role and self.selectedEquip.slot == target.slot
+    target.cell.root:SetStyle({ borderColor = selected and WHITE or TRANSPARENT, borderWidth = self:P(selected and 3 or 0) })
+    self.equipmentDragHover = nil
+end
+
+function AppUI:StartEquipmentDrag(index, event)
+    local instance = self.battle.inventory[index]
+    local item = Equipment.GetItem(instance)
+    if not instance or not item then return false end
+    self.equipmentDrag = { index = index, instance = instance, item = item }
+    if instance.new then
+        instance.new = false
+        self.battle.dirtySave = true
+    end
+    self.selectedInventory = index
+    self.equipmentDragGhostIcon:SetStyle({ backgroundImage = item.icon })
+    self.equipmentDragGhost:SetStyle({ imageTint = QUALITY_COLORS[item.quality] or WHITE })
+    self.equipmentDragGhost:SetVisible(true)
+    self:PositionEquipmentDragGhost(event)
+    return true
+end
+
+function AppUI:MoveEquipmentDrag(event)
+    if not self.equipmentDrag then return end
+    self:PositionEquipmentDragGhost(event)
+    self:ClearEquipmentDragHover()
+    local target = self:FindEquipmentDropTarget(event.x, event.y)
+    if not target then return end
+    local item = self.equipmentDrag.item
+    local valid = item.role == target.role and item.slot == target.slot
+        and self.battle:IsRoleUnlocked(target.wall, target.role)
+    target.valid = valid
+    target.cell.root:SetStyle({ borderColor = valid and { 104, 221, 96, 255 } or { 225, 74, 74, 255 }, borderWidth = self:P(4) })
+    self.equipmentDragHover = target
+end
+
+function AppUI:EndEquipmentDrag(event)
+    if not self.equipmentDrag then return end
+    self:PositionEquipmentDragGhost(event)
+    local target = self:FindEquipmentDropTarget(event.x, event.y)
+    local drag = self.equipmentDrag
+    local valid = target and drag.item.role == target.role and drag.item.slot == target.slot
+        and self.battle:IsRoleUnlocked(target.wall, target.role)
+    self:ClearEquipmentDragHover()
+    self.equipmentDragGhost:SetVisible(false)
+    self.equipmentDrag = nil
+    if valid then
+        self.battle:EquipInventoryItem(drag.index, target.wall)
+        self.selectedEquip = { wall = target.wall, role = target.role, slot = target.slot }
+        self.selectedInventory = nil
+    elseif target then
+        local roleName = drag.item.role == "hero" and "英雄" or "弓箭手队长"
+        self.battle.message = drag.item.name .. "只能放入" .. roleName .. "第" .. tostring(drag.item.slot) .. "槽"
+        self.battle.messageTimer = 1.8
+        self.battle:PushEvent("deny")
+    end
+    self:Refresh(true)
+end
+
+function AppUI:CancelEquipmentDrag()
+    self:ClearEquipmentDragHover()
+    if self.equipmentDragGhost then self.equipmentDragGhost:SetVisible(false) end
+    self.equipmentDrag = nil
+    self:Refresh(true)
 end
 
 function AppUI:BuildEquipmentTooltip()
@@ -673,11 +802,12 @@ function AppUI:Build()
     local p = function(v) return self:P(v) end
     self.gameOverlay = UI.Panel {
         visible = false, position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080), backgroundColor = DARK,
-        children = { self:BuildSkillPage(), self:BuildEquipmentPage(), self:BuildTopBar(), self:BuildQuickPanel() },
+        children = { self:BuildSkillPage(), self:BuildEquipmentPage(), self:BuildTopBar(), self:BuildQuickPanel(), self:BuildEquipmentDragGhost() },
     }
+    self.characterDetails = CharacterDetails.New(self)
     self.designRoot = UI.Panel {
         position = "absolute", left = self.offsetX, top = self.offsetY, width = p(1920), height = p(1080),
-        children = { self:BuildMainMenu(), self.gameOverlay, self:BuildBattleHUD(), self:BuildDifficultyModal(), self:BuildEquipmentDetailModal(), self:BuildResultModal() },
+        children = { self:BuildMainMenu(), self.gameOverlay, self:BuildBattleHUD(), self:BuildDifficultyModal(), self:BuildEquipmentDetailModal(), self:BuildResultModal(), self.characterDetails.root },
     }
     -- Raw NanoVG is rendered before the Widget tree. Keep the root transparent so
     -- the battlefield remains visible beneath the battle HUD; individual menu
@@ -701,6 +831,8 @@ function AppUI:RefreshSkillTree()
     local selectedDefinition = self.selectedSkill and Skills.GetDefinition(self.selectedSkill) or nil
     if selectedDefinition and not Skills.IsRevealed(self.battle.skillLevels, selectedDefinition) then
         self.selectedSkill = nil
+        self.pinnedSkill = nil
+        self.hoveredSkill = nil
         self.skillDetail:SetVisible(false)
     end
     self.skillCanvas:SetSelected(self.selectedSkill)
@@ -761,7 +893,7 @@ function AppUI:RefreshEquipment()
         row.roleLock:SetVisible(not roleUnlocked)
         row.lockLabel:SetVisible(true)
         row.lockLabel:SetStyle({ fontColor = roleUnlocked and WHITE or { 215, 94, 88, 255 } })
-        row.tip:SetVisible(roleUnlocked)
+        row.tip:SetVisible(true)
         for slot = 1, 2 do
             local instance = Equipment.GetEquipped(self.battle, row.data.wall, row.data.role, slot)
             local item = Equipment.GetItem(instance)
@@ -950,6 +1082,9 @@ function AppUI:Refresh(force)
     self:RefreshEquipment()
     self:RefreshDifficultyModal()
     self:RefreshResultModal()
+    if self.characterDetails then
+        if running or self.selectedTab ~= "equipment" then self.characterDetails:Close() else self.characterDetails:Refresh() end
+    end
     self.updateTimer = 0.08
 end
 

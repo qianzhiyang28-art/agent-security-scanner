@@ -4,7 +4,8 @@ Audio.__index = Audio
 local PATHS = {
     bow = "audio/nightgate/bow.wav",
     hit = "audio/nightgate/bullet_impact_body_flesh_05.wav",
-    kill = "audio/nightgate/coin.wav",
+    kill = "audio/nightgate/exp.wav",
+    coin = "audio/nightgate/coin.wav",
     wall_hit = "audio/nightgate/sword.wav",
     cast_volley = "audio/nightgate/tower_1.wav",
     cast_frost = "audio/nightgate/tower_20_ice.wav",
@@ -25,6 +26,7 @@ local MIN_INTERVAL = {
     bow = 0.08,
     hit = 0.06,
     kill = 0.08,
+    coin = 0.05,
     wall_hit = 0.12,
 }
 

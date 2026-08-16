@@ -87,6 +87,7 @@ function Renderer:LoadImages()
         self:LoadImage("hero:" .. tostring(hero.id), hero.sprite)
     end
     self:LoadImage("cursor", Config.CURSOR.sprite)
+    self:LoadImage("coin", "image/nightgate/currency/asset_632cd9da.png")
     for id, monster in pairs(Config.MONSTERS) do
         self:LoadImage("monster:" .. id, monster.sprite)
     end
@@ -256,14 +257,21 @@ function Renderer:DrawProjectiles()
         local dx = target and target.x - projectile.x or 1
         local dy = target and target.y - projectile.y or 0
         local d = math.max(1, math.sqrt(dx * dx + dy * dy))
+        local visualScale = math.max(0.75, math.min(2.6, projectile.projectileSize or (projectile.special and 1.8 or 1)))
         nvgBeginPath(ctx)
-        nvgMoveTo(ctx, projectile.x - dx / d * (projectile.special and 18 or 11), projectile.y - dy / d * (projectile.special and 18 or 11))
+        nvgMoveTo(ctx, projectile.x - dx / d * (projectile.special and 18 or 11) * visualScale, projectile.y - dy / d * (projectile.special and 18 or 11) * visualScale)
         nvgLineTo(ctx, projectile.x, projectile.y)
-        nvgStrokeColor(ctx, rgba(projectile.color))
-        nvgStrokeWidth(ctx, projectile.special and 3.5 or 1.6)
+        nvgStrokeColor(ctx, nvgRGBA(0, 0, 0, 130))
+        nvgStrokeWidth(ctx, (projectile.special and 6 or 3.5) * visualScale)
         nvgStroke(ctx)
         nvgBeginPath(ctx)
-        nvgCircle(ctx, projectile.x, projectile.y, projectile.special and 3.5 or 1.8)
+        nvgMoveTo(ctx, projectile.x - dx / d * (projectile.special and 18 or 11) * visualScale, projectile.y - dy / d * (projectile.special and 18 or 11) * visualScale)
+        nvgLineTo(ctx, projectile.x, projectile.y)
+        nvgStrokeColor(ctx, rgba(projectile.color))
+        nvgStrokeWidth(ctx, (projectile.special and 3.5 or 1.6) * visualScale)
+        nvgStroke(ctx)
+        nvgBeginPath(ctx)
+        nvgCircle(ctx, projectile.x, projectile.y, (projectile.special and 3.5 or 1.8) * visualScale)
         nvgFillColor(ctx, rgba(projectile.color))
         nvgFill(ctx)
     end
@@ -277,6 +285,11 @@ function Renderer:DrawCursor()
     local ctx = self.context
     local stats = self.battle:GetStats()
     nvgBeginPath(ctx)
+    nvgCircle(ctx, cursor.x + 3.5, cursor.y + 4.5, stats.cursorRadius)
+    nvgStrokeColor(ctx, nvgRGBA(0, 0, 0, cursor.pulse > 0 and 150 or 90))
+    nvgStrokeWidth(ctx, cursor.pulse > 0 and 8 or 5)
+    nvgStroke(ctx)
+    nvgBeginPath(ctx)
     nvgCircle(ctx, cursor.x, cursor.y, stats.cursorRadius)
     nvgFillColor(ctx, nvgRGBA(184, 184, 169, 35))
     nvgFill(ctx)
@@ -284,6 +297,26 @@ function Renderer:DrawCursor()
     nvgStrokeWidth(ctx, cursor.pulse > 0 and 2.5 or 1.2)
     nvgStroke(ctx)
     self:DrawImage("cursor", cursor.x - 13, cursor.y - 13, 28, 28, 1)
+end
+
+function Renderer:DrawCoins()
+    local ctx = self.context
+    for index = 1, #self.battle.coinPickups do
+        local coin = self.battle.coinPickups[index]
+        if coin.age >= 0 then
+            local pulse = 1 + math.sin(coin.rotation) * 0.12
+            local size = 18 * pulse
+            nvgBeginPath(ctx)
+            nvgEllipse(ctx, coin.x + 3, coin.y + 6, size * 0.48, size * 0.24)
+            nvgFillColor(ctx, nvgRGBA(0, 0, 0, 130))
+            nvgFill(ctx)
+            nvgBeginPath(ctx)
+            nvgCircle(ctx, coin.x, coin.y, size * 0.72)
+            nvgFillPaint(ctx, nvgRadialGradient(ctx, coin.x, coin.y, 1, size * 0.72, nvgRGBA(255, 202, 56, 85), nvgRGBA(255, 151, 25, 0)))
+            nvgFill(ctx)
+            self:DrawImage("coin", coin.x - size * 0.5, coin.y - size * 0.5, size, size, 1)
+        end
+    end
 end
 
 function Renderer:DrawVFX()
@@ -296,6 +329,17 @@ function Renderer:DrawVFX()
     for index = 1, #self.battle.rings do
         local ring = self.battle.rings[index]
         local alpha = ring.life / ring.maxLife
+        local shadowWidth = ring.style == "cursor" and (8 + alpha * 5) or (6 + alpha * 3)
+        nvgBeginPath(ctx)
+        nvgCircle(ctx, ring.x + 4, ring.y + 5, ring.radius)
+        nvgStrokeColor(ctx, nvgRGBA(0, 0, 0, math.floor(145 * alpha)))
+        nvgStrokeWidth(ctx, shadowWidth)
+        nvgStroke(ctx)
+        nvgBeginPath(ctx)
+        nvgCircle(ctx, ring.x, ring.y, ring.radius)
+        nvgStrokeColor(ctx, rgba(ring.color, alpha * 0.28))
+        nvgStrokeWidth(ctx, shadowWidth + 2)
+        nvgStroke(ctx)
         nvgBeginPath(ctx)
         nvgCircle(ctx, ring.x, ring.y, ring.radius)
         nvgStrokeColor(ctx, rgba(ring.color, alpha))
@@ -353,6 +397,7 @@ function Renderer:Render()
     self:DrawProjectiles()
     self:DrawCursor()
     self:DrawVFX()
+    self:DrawCoins()
     self:DrawMessage(UIData.designWidth)
     nvgRestore(self.context)
     nvgEndFrame(self.context)

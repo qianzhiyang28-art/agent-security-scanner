@@ -6,6 +6,13 @@ local WallData = require("nightgate.OriginalWallData")
 local Battle = {}
 Battle.__index = Battle
 
+local HERO_SKILL_COLORS = {
+    [1] = { 255, 210, 83, 255 },
+    [2] = { 143, 119, 255, 255 },
+    [3] = { 91, 213, 107, 255 },
+    [4] = { 255, 112, 52, 255 },
+}
+
 local function clamp(value, low, high)
     return math.max(low, math.min(high, value))
 end
@@ -85,6 +92,7 @@ function Battle:ClearTransient()
     self.projectiles = {}
     self.particles = {}
     self.rings = {}
+    self.coinPickups = {}
     self.floatingText = {}
     self.defenderTimers = { 0.1, 0.25, 0.4, 0.55 }
     self.heroTimers = { 0.35, 0.55, 0.75, 0.95 }
@@ -273,7 +281,8 @@ function Battle:BeginLevel(levelConfig, mode)
     self.spawnBudget = self.levelConfig.difficulty
     self.initialBudget = self.spawnBudget
     self.spawnedDifficulty = 0
-    self.spawnTimer = 0.25
+    local earlyPace = self.activeMode == "campaign" and (Config.EARLY_SPAWN_MULTIPLIER[self.night] or 1) or 1
+    self.spawnTimer = earlyPace > 1 and 0.7 or 0.25
     self.bossSpawned = false
     self.waveSpawnCounts = {}
     self.crystalRemaining = (self.levelConfig.crystal or 0) + math.floor(stats.extraCrystalMonsters or 0)
@@ -290,7 +299,7 @@ function Battle:BeginLevel(levelConfig, mode)
     end
     averageDifficulty = normalCount > 0 and averageDifficulty / normalCount or 1
     local expectedCount = math.max(1, self.levelConfig.difficulty / averageDifficulty)
-    self.spawnInterval = math.max(0.08, self.levelConfig.duration / expectedCount)
+    self.spawnInterval = math.max(0.08, self.levelConfig.duration / expectedCount) * earlyPace
     self.message = self.activeMode == "final" and ("最终之夜 · 难度 " .. tostring(self.finalDifficulty)) or ("第 " .. tostring(self.night) .. " 晚")
     self.messageTimer = 2.2
     self.cursor.visible = true
@@ -366,8 +375,56 @@ function Battle:AddBurst(x, y, color, count, force)
     end
 end
 
-function Battle:AddRing(x, y, color, radius, speed, life)
-    self.rings[#self.rings + 1] = { x = x, y = y, color = color, radius = radius or 8, speed = speed or 80, life = life or 0.5, maxLife = life or 0.5 }
+function Battle:AddRing(x, y, color, radius, speed, life, style)
+    self.rings[#self.rings + 1] = { x = x, y = y, color = color, radius = radius or 8, speed = speed or 80, life = life or 0.5, maxLife = life or 0.5, style = style }
+end
+
+function Battle:AddGoldPickups(x, y, amount)
+    amount = math.max(0, math.floor(tonumber(amount) or 0))
+    if amount <= 0 then return end
+    local count = math.min(6, amount)
+    local baseValue = math.floor(amount / count)
+    local remainder = amount % count
+    for index = 1, count do
+        local angle = math.random() * math.pi * 2
+        local scatter = 20 + math.random() * 34
+        local duration = 0.64 + (index - 1) * 0.045 + math.random() * 0.08
+        self.coinPickups[#self.coinPickups + 1] = {
+            x = x, y = y, startX = x, startY = y,
+            burstX = x + math.cos(angle) * scatter,
+            burstY = y + math.sin(angle) * scatter - 10,
+            targetX = 47.5, targetY = 118.5,
+            value = baseValue + (index <= remainder and 1 or 0),
+            age = -math.random() * 0.08, scatterTime = 0.18, duration = duration,
+            rotation = math.random() * math.pi * 2,
+        }
+    end
+end
+
+function Battle:UpdateCoinPickups(dt)
+    for index = #self.coinPickups, 1, -1 do
+        local coin = self.coinPickups[index]
+        coin.age = coin.age + dt
+        if coin.age >= coin.duration then
+            self.gold = self.gold + coin.value
+            self.dirtySave = true
+            self:PushEvent("coin")
+            table.remove(self.coinPickups, index)
+        elseif coin.age >= 0 then
+            if coin.age < coin.scatterTime then
+                local t = coin.age / coin.scatterTime
+                local ease = 1 - (1 - t) * (1 - t)
+                coin.x = coin.startX + (coin.burstX - coin.startX) * ease
+                coin.y = coin.startY + (coin.burstY - coin.startY) * ease
+            else
+                local t = clamp((coin.age - coin.scatterTime) / math.max(0.01, coin.duration - coin.scatterTime), 0, 1)
+                local ease = t * t * (3 - 2 * t)
+                coin.x = coin.burstX + (coin.targetX - coin.burstX) * ease
+                coin.y = coin.burstY + (coin.targetY - coin.burstY) * ease - math.sin(t * math.pi) * 42
+            end
+            coin.rotation = coin.rotation + dt * 11
+        end
+    end
 end
 
 function Battle:AddFloatingText(x, y, text, color, size)
@@ -541,24 +598,79 @@ function Battle:ShootSide(sideIndex)
     local visualCount = math.min(12, total)
     local damageScale = total / visualCount
     for slot = 1, visualCount do
-        if #self.projectiles >= Config.MAX_PROJECTILES then
-            break
+        local rapidFire = archer.id == 20001 and stats.archerEileenPassiveUnlocked and math.random() < 0.02
+        local shotCount = rapidFire and 2 or 1
+        for shot = 1, shotCount do
+            if #self.projectiles >= Config.MAX_PROJECTILES then break end
+            local x, y = self:GetDefenderPosition(sideIndex, slot, visualCount)
+            local berserk = math.random() < stats.archerBerserkChance
+            local bossMultiplier = target.boss and (1 + stats.archerBossBonus) or 1
+            self.projectiles[#self.projectiles + 1] = {
+                x = x + (shot - 1) * 3, y = y, target = target,
+                side = sideIndex,
+                damage = stats.archerDamage * damageScale * stats.damageMultiplier * bossMultiplier * (berserk and 2 or 1),
+                speed = Config.ARCHER.projectileSpeed,
+                color = berserk and Config.COLORS.danger or Config.COLORS.gold,
+                penetration = stats.projectilePenetration,
+                life = 2.2,
+                archerId = archer.id,
+                explosive = stats.explosiveArrowUnlocked and math.random() < 0.05,
+            }
         end
-        local x, y = self:GetDefenderPosition(sideIndex, slot, visualCount)
-        local berserk = math.random() < stats.archerBerserkChance
-        local bossMultiplier = target.boss and (1 + stats.archerBossBonus) or 1
-        self.projectiles[#self.projectiles + 1] = {
-            x = x, y = y, target = target,
-            side = sideIndex,
-            damage = stats.archerDamage * damageScale * stats.damageMultiplier * bossMultiplier * (berserk and 2 or 1),
-            speed = Config.ARCHER.projectileSpeed,
-            color = berserk and Config.COLORS.danger or Config.COLORS.gold,
-            penetration = stats.projectilePenetration,
-            life = 2.2,
-            archerId = archer.id,
-        }
     end
     self:PushEvent("bow")
+end
+
+function Battle:DamageEnemiesInRadius(x, y, radius, amount, color, status)
+    local hit = 0
+    for index = 1, #self.enemies do
+        local enemy = self.enemies[index]
+        if not enemy.dead and distance(x, y, enemy.x, enemy.y) <= radius then
+            if status == "burn" then
+                enemy.burnLife = math.max(enemy.burnLife or 0, 3)
+                enemy.burnTimer = math.min(enemy.burnTimer or 0.5, 0.5)
+                enemy.burnDamage = math.max(enemy.burnDamage or 0, amount * 0.2)
+            end
+            self:DamageEnemy(enemy, amount, color, false)
+            hit = hit + 1
+        end
+    end
+    return hit
+end
+
+function Battle:ActivateHeroSpecial(sideIndex, hero, target, x, y, stats)
+    local skill = hero.specialSkill
+    if not skill then return false end
+    local color = HERO_SKILL_COLORS[hero.profession] or Config.COLORS.crystal
+    local damage = (skill.damage + (stats.heroSkillDamageByAttribute[hero.skillAttribute] or 0)) * stats.damageMultiplier
+    local radius = math.max(34, (skill.size or 1) * 22 * (1 + stats.projectileRadiusBonus))
+    self:AddFloatingText(target.x, target.y - target.size * 0.85, skill.name, color, 16)
+
+    if skill.skillType == 3 or skill.skillType == 5 or skill.skillType == 6
+        or skill.skillType == 7 or skill.skillType == 9 or skill.skillType == 10 then
+        local hits = skill.hitCount or math.max(1, skill.count or 1)
+        self:AddRing(target.x, target.y, color, radius * 0.25, radius * 2.4, 0.42, "hero_skill")
+        self:AddBurst(target.x, target.y, color, 10 + hits * 2, 95)
+        for hitIndex = 1, hits do
+            self:DamageEnemiesInRadius(target.x, target.y, radius, damage, color, skill.skillType == 9 and "burn" or nil)
+        end
+        return true
+    end
+
+    local projectileCount = math.max(1, skill.count or 1) + stats.projectileExtraCount
+    if math.random() < stats.projectileExtraChance then projectileCount = projectileCount + 1 end
+    for projectileIndex = 1, math.min(6, projectileCount) do
+        if #self.projectiles >= Config.MAX_PROJECTILES then break end
+        self.projectiles[#self.projectiles + 1] = {
+            x = x + (projectileIndex - 1) * 3, y = y, target = target, side = sideIndex,
+            damage = damage, speed = (skill.speed or 10) * 42, color = color,
+            penetration = stats.projectilePenetration,
+            remainingPenetrations = math.max(0, skill.penetration or 0),
+            projectileSize = skill.size or 1,
+            life = 2.4, special = true, skillId = skill.id, skillName = skill.name,
+        }
+    end
+    return true
 end
 
 function Battle:HeroShoot(sideIndex)
@@ -571,22 +683,45 @@ function Battle:HeroShoot(sideIndex)
     self.heroShots[sideIndex] = self.heroShots[sideIndex] + 1
     local special = self.heroShots[sideIndex] % hero.specialEvery == 0
     local stats = self:GetStats()
-    local projectileCount = (special and math.max(1, hero.specialCount) or 1) + stats.projectileExtraCount
+    if special and self:ActivateHeroSpecial(sideIndex, hero, target, x, y, stats) then
+        return
+    end
+    local projectileCount = 1 + stats.projectileExtraCount
     if math.random() < stats.projectileExtraChance then
         projectileCount = projectileCount + 1
     end
-    local skillBonus = stats.heroSkillDamageByAttribute[hero.skillAttribute] or 0
-    local damage = special and (hero.specialDamage + skillBonus) or (hero.damage + stats.heroDamage)
+    local damage = hero.damage + stats.heroDamage
+    local normalSkill = hero.normalSkill or {}
+    local color = HERO_SKILL_COLORS[hero.profession] or { 119, 174, 255, 255 }
     for projectileIndex = 1, math.min(6, projectileCount) do
         self.projectiles[#self.projectiles + 1] = {
             x = x + (projectileIndex - 1) * 2, y = y, target = target, side = sideIndex,
             damage = damage * stats.damageMultiplier,
             speed = hero.projectileSpeed,
-            color = special and Config.COLORS.crystal or { 119, 174, 255, 255 },
+            color = color,
             penetration = stats.projectilePenetration,
+            remainingPenetrations = math.max(0, normalSkill.penetration or 0),
+            projectileSize = normalSkill.size or 0.8,
+            skillId = normalSkill.id,
             life = 2.2,
-            special = special,
+            special = false,
         }
+    end
+end
+
+function Battle:ExplodeSeed(enemy)
+    local damage = enemy.seedDamage
+    if not damage or damage <= 0 then return end
+    enemy.seedDamage = nil
+    local radius = enemy.seedRadius or 52
+    local color = HERO_SKILL_COLORS[3]
+    self:AddRing(enemy.x, enemy.y, color, 8, radius * 2.8, 0.42, "seed")
+    self:AddBurst(enemy.x, enemy.y, color, 14, 115)
+    for index = 1, #self.enemies do
+        local target = self.enemies[index]
+        if target ~= enemy and not target.dead and distance(enemy.x, enemy.y, target.x, target.y) <= radius then
+            self:DamageEnemy(target, damage, color, false)
+        end
     end
 end
 
@@ -606,18 +741,18 @@ function Battle:DamageEnemy(enemy, amount, color, critical)
         if crystalReward <= 0 and not enemy.boss and math.random() < stats.normalCrystalChance then
             crystalReward = 1
         end
-        self.gold = self.gold + goldReward
         self.crystals = self.crystals + crystalReward
         self:RollEquipmentDrop(enemy, stats)
         self:AddBurst(enemy.x, enemy.y, enemy.crystal > 0 and Config.COLORS.crystal or Config.COLORS.gold, enemy.boss and 22 or 8, enemy.boss and 150 or 75)
         if goldReward > 0 then
-            self:AddFloatingText(enemy.x, enemy.y - 18, "+" .. tostring(goldReward), Config.COLORS.gold, 14)
+            self:AddGoldPickups(enemy.x, enemy.y, goldReward)
         end
         if crystalReward > 0 then
             self:AddFloatingText(enemy.x, enemy.y + 2, "+" .. tostring(crystalReward), Config.COLORS.crystal, 14)
         end
         self.dirtySave = true
         self:PushEvent("kill")
+        self:ExplodeSeed(enemy)
     else
         self:AddBurst(enemy.x, enemy.y, color or Config.COLORS.text, 2, 35)
         self:PushEvent("hit")
@@ -653,7 +788,7 @@ function Battle:CursorAttack()
         end
     end
     self.cursor.pulse = 0.28
-    self:AddRing(self.cursor.x, self.cursor.y, Config.COLORS.cursor, stats.cursorRadius * 0.45, stats.cursorRadius * 1.7, 0.28)
+    self:AddRing(self.cursor.x, self.cursor.y, Config.COLORS.cursor, stats.cursorRadius * 0.45, stats.cursorRadius * 1.7, 0.36, "cursor")
     if didHit then
         self:PushEvent("hit")
     end
@@ -823,13 +958,23 @@ function Battle:UpdateProjectiles(dt)
             local d = distance(projectile.x, projectile.y, target.x, target.y)
             local step = projectile.speed * dt
             if d <= step + 3 then
+                if projectile.skillId == 2009 then
+                    target.seedDamage = projectile.damage
+                    target.seedRadius = math.max(44, (projectile.projectileSize or 2) * 24)
+                end
                 self:DamageEnemy(target, projectile.damage, projectile.color, false)
+                if projectile.explosive then
+                    self:AddRing(target.x, target.y, Config.COLORS.gold, 5, 125, 0.34, "explosive_arrow")
+                    self:DamageEnemiesInRadius(target.x, target.y, 38, projectile.damage, Config.COLORS.gold)
+                end
                 if projectile.special then
-                    self:AddRing(target.x, target.y, Config.COLORS.crystal, 6, 120, 0.35)
+                    self:AddRing(target.x, target.y, projectile.color, 6, 120, 0.35, "hero_skill")
                 end
                 local nextTarget = nil
                 local nextDistance = math.huge
-                if math.random() < (projectile.penetration or 0) then
+                local remaining = math.max(0, math.floor(projectile.remainingPenetrations or 0))
+                local canPenetrate = remaining > 0 or math.random() < (projectile.penetration or 0)
+                if canPenetrate then
                     for enemyIndex = 1, #self.enemies do
                         local enemy = self.enemies[enemyIndex]
                         if enemy ~= target and not enemy.dead and enemy.side == projectile.side then
@@ -843,7 +988,11 @@ function Battle:UpdateProjectiles(dt)
                 end
                 if nextTarget then
                     projectile.target = nextTarget
-                    projectile.penetration = math.max(0, (projectile.penetration or 0) - 0.15)
+                    if remaining > 0 then
+                        projectile.remainingPenetrations = remaining - 1
+                    else
+                        projectile.penetration = math.max(0, (projectile.penetration or 0) - 0.15)
+                    end
                 else
                     table.remove(self.projectiles, index)
                 end
@@ -862,6 +1011,14 @@ function Battle:UpdateEnemies(dt)
         if enemy.dead then
             table.remove(self.enemies, index)
         else
+            if (enemy.burnLife or 0) > 0 then
+                enemy.burnLife = math.max(0, enemy.burnLife - dt)
+                enemy.burnTimer = (enemy.burnTimer or 0.5) - dt
+                if enemy.burnTimer <= 0 then
+                    enemy.burnTimer = 0.5
+                    self:DamageEnemy(enemy, math.max(1, enemy.burnDamage or 1), HERO_SKILL_COLORS[4], false)
+                end
+            end
             enemy.flash = math.max(0, enemy.flash - dt)
             enemy.bob = enemy.bob + dt * 4
             if enemy.wait > 0 then
@@ -900,6 +1057,7 @@ end
 function Battle:UpdateVFX(dt)
     self.messageTimer = math.max(0, self.messageTimer - dt)
     self.cursor.pulse = math.max(0, self.cursor.pulse - dt)
+    self:UpdateCoinPickups(dt)
     self.shake = math.max(0, self.shake - dt * 18)
     for index = 1, 4 do
         self.wallFlash[index] = math.max(0, self.wallFlash[index] - dt)
@@ -993,7 +1151,7 @@ function Battle:Update(timeStep)
 
     if self.wallHP <= 0 then
         self:FinishDefeat()
-    elseif self.spawnBudget <= 0 and #self.enemies == 0 then
+    elseif self.spawnBudget <= 0 and #self.enemies == 0 and #self.coinPickups == 0 then
         self:FinishVictory()
     end
 end

@@ -306,6 +306,29 @@ function SelfTest.Run()
     check(closeTo(stats.damageMultiplier, 1.2), "黑木弓所有伤害+20%应进入战斗属性")
     check(closeTo(stats.globalCrit, 0.02), "黑木弓暴击率+2%应进入战斗属性")
 
+    check(Config.CURSOR.interval >= 0.9, "手机端指针基础攻击间隔必须放慢到可辨识扩张圆环的节奏")
+    local pacingBattle = Battle.New({ nextNight = 1 })
+    pacingBattle:StartNight()
+    check(pacingBattle.spawnInterval > Config.LEVELS[1].duration / Config.LEVELS[1].difficulty, "第一夜刷怪间隔必须比原始预算换算值更舒缓")
+    check(Config.HERO_BY_ID[10002].specialSkill.name == "秘法斩击" and Config.HERO_BY_ID[10002].specialEvery == 10,
+        "秘法师必须按原表每10次普通攻击触发秘法斩击")
+    check(Config.HERO_BY_ID[10007].specialSkill.name == "古树突刺" and Config.HERO_BY_ID[10007].specialSkill.damage == 18,
+        "德鲁伊必须按原表使用18点基础伤害的古树突刺")
+    check(Config.HERO_BY_ID[10009].specialSkill.description:find("死亡时爆发", 1, true) ~= nil,
+        "花灵寄生花种必须保留死亡爆炸说明")
+
+    local coinBattle = Battle.New({ gold = 10, nextNight = 1 })
+    coinBattle:StartNight()
+    coinBattle.enemies = {
+        { id = "test", name = "测试怪", side = 1, x = 420, y = 280, tx = 420, ty = 100, hp = 1, maxHP = 1,
+            speed = 0, wallDamage = 1, attackInterval = 1, attackTimer = 1, wait = 0, reward = 3, crystal = 0,
+            difficulty = 1, size = 30, boss = false, flash = 0, bob = 0, atWall = false, dead = false },
+    }
+    coinBattle:DamageEnemy(coinBattle.enemies[1], 2, Config.COLORS.cursor, false)
+    check(coinBattle.gold == 10 and #coinBattle.coinPickups > 0, "怪物死亡时金币不得立即入账，必须先生成飞行动画")
+    coinBattle:UpdateVFX(2)
+    check(coinBattle.gold == 13 and #coinBattle.coinPickups == 0, "金币飞到左侧HUD后才可完成入账")
+
     local migrated = Battle.New({ inventory = { 1, 2 } })
     check(migrated.inventory[1].id == 1000 and migrated.inventory[2].id == 2000, "旧版存档装备编号应自动迁移")
 

@@ -2,6 +2,7 @@
 -- battle tables. Keep this module data-only so battle rules stay auditable.
 
 local OriginalData = require("nightgate.OriginalData")
+local HeroSkillData = require("nightgate.HeroSkillData")
 
 local Config = {}
 
@@ -43,7 +44,7 @@ Config.ARCHER = {
     icon = "image/nightgate/heroes/asset_1b61c80a.png",
     sprite = "image/nightgate/heroes/elfsharpshooter_6bad7f61.png",
     damage = 1,
-    interval = 0.82,
+    interval = 1.0,
     projectileSpeed = 410,
 }
 
@@ -78,6 +79,7 @@ Config.HERO_BY_ID = {}
 Config.HERO_BY_UNLOCK_ATTRIBUTE = {}
 for index = 1, #Config.HEROES do
     local hero = Config.HEROES[index]
+    HeroSkillData.Attach(hero)
     Config.HERO_BY_ID[hero.id] = hero
     Config.HERO_BY_UNLOCK_ATTRIBUTE[hero.unlockAttribute] = hero
 end
@@ -85,9 +87,15 @@ end
 Config.CURSOR = {
     sprite = "image/nightgate/input/cursor_d7219acf.png",
     baseDamage = 3,
-    interval = 0.65,
+    -- Slower opening cadence requested for the mobile port. Skill-tree
+    -- cooldown reductions still apply to this original base interval.
+    interval = 0.95,
     radius = 42,
 }
+
+-- Keep the recovered level budgets intact while giving the first three nights
+-- more breathing room on a touch screen. Later nights use the original pace.
+Config.EARLY_SPAWN_MULTIPLIER = { [1] = 1.25, [2] = 1.16, [3] = 1.08 }
 
 -- Original demo monster values (battle_tbmonster.json).
 Config.MONSTERS = {

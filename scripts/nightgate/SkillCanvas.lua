@@ -30,6 +30,7 @@ function SkillCanvas:Init(props)
     self.panX_ = 0
     self.panY_ = 0
     self.dragging_ = false
+    self.hoveredId_ = nil
     self.dragDistance_ = 0
     self.lastX_ = 0
     self.lastY_ = 0
@@ -39,6 +40,15 @@ function SkillCanvas:Init(props)
     self.maxPanY_ = props.maxPanY or 0
     Widget.Init(self, props)
     self:SetNodes(self.nodes_)
+end
+
+function SkillCanvas:SetHovered(node)
+    local nextId = node and node.id or nil
+    if nextId == self.hoveredId_ then return end
+    self.hoveredId_ = nextId
+    if self.props.onNodeHover then
+        self.props.onNodeHover(node)
+    end
 end
 
 function SkillCanvas:SetNodes(nodes)
@@ -113,11 +123,13 @@ function SkillCanvas:OnPointerMove(event)
         local dx = event.x - self.lastX_
         local dy = event.y - self.lastY_
         self.dragDistance_ = self.dragDistance_ + math.abs(dx) + math.abs(dy)
+        if self.dragDistance_ >= 8 then self:SetHovered(nil) end
         self:SetPan(self.panX_ + dx, self.panY_ + dy)
         self.lastX_ = event.x
         self.lastY_ = event.y
         return true
     end
+    self:SetHovered(self:FindNode(event.x, event.y))
 end
 
 function SkillCanvas:OnPointerUp(event)
@@ -137,6 +149,7 @@ end
 function SkillCanvas:OnPointerLeave(event)
     Widget.OnPointerLeave(self, event)
     self.dragging_ = false
+    self:SetHovered(nil)
 end
 
 function SkillCanvas:DrawImage(ctx, handle, x, y, w, h, alpha, tint)
