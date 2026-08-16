@@ -1,4 +1,6 @@
 local Config = require("nightgate.Config")
+local UIData = require("nightgate.OriginalUIData")
+local MapData = require("nightgate.OriginalMapData")
 
 local Renderer = {}
 Renderer.__index = Renderer
@@ -33,8 +35,30 @@ function Renderer.New(battle)
     self.font = nvgCreateFont(self.context, "nightgate-pixel", "Fonts/FusionPixel-12px-Prop-zh_hans.ttf")
     self.fontBold = nvgCreateFont(self.context, "nightgate-pixel-bold", "Fonts/FusionPixel-12px-Prop-zh_hans-Bold.ttf")
     self.images = {}
+    self.viewport = { scale = 1, offsetX = 0, offsetY = 0, width = UIData.designWidth, height = UIData.designHeight }
     self:LoadImages()
     return self
+end
+
+function Renderer:UpdateViewport()
+    local dpr = math.max(1, graphics:GetDPR())
+    local width = graphics:GetWidth() / dpr
+    local height = graphics:GetHeight() / dpr
+    local scale = math.min(width / UIData.designWidth, height / UIData.designHeight)
+    self.viewport.scale = scale
+    self.viewport.offsetX = (width - UIData.designWidth * scale) * 0.5
+    self.viewport.offsetY = (height - UIData.designHeight * scale) * 0.5
+    self.viewport.width = width
+    self.viewport.height = height
+    return width, height, dpr
+end
+
+function Renderer:ScreenToDesign(physicalX, physicalY)
+    self:UpdateViewport()
+    local dpr = math.max(1, graphics:GetDPR())
+    local x = physicalX / dpr
+    local y = physicalY / dpr
+    return (x - self.viewport.offsetX) / self.viewport.scale, (y - self.viewport.offsetY) / self.viewport.scale
 end
 
 function Renderer:LoadImage(key, path)
@@ -51,12 +75,24 @@ end
 
 function Renderer:LoadImages()
     self:LoadImage("grass", "image/nightgate/environment/base_grass_8836ef28.png")
+    self:LoadImage("terrain", "image/nightgate/environment/battle_terrain_1920x1080.png")
+    self:LoadImage("wall", "image/nightgate/environment/wall_layer_1920x1080.png")
     self:LoadImage("portal", "image/nightgate/environment/summon_gate.png")
-    self:LoadImage("archer", Config.ARCHER.sprite)
-    self:LoadImage("hero", Config.HERO.sprite)
+    for index = 1, #Config.ARCHERS do
+        local archer = Config.ARCHERS[index]
+        self:LoadImage("archer:" .. tostring(archer.id), archer.sprite)
+    end
+    for index = 1, #Config.HEROES do
+        local hero = Config.HEROES[index]
+        self:LoadImage("hero:" .. tostring(hero.id), hero.sprite)
+    end
     self:LoadImage("cursor", Config.CURSOR.sprite)
     for id, monster in pairs(Config.MONSTERS) do
         self:LoadImage("monster:" .. id, monster.sprite)
+    end
+    for index = 1, #MapData.decorations do
+        local item = MapData.decorations[index]
+        self:LoadImage("decor:" .. item.path, item.path)
     end
 end
 
@@ -78,6 +114,9 @@ end
 
 function Renderer:DrawOutdoor(width, height)
     local ctx = self.context
+    if self:DrawImage("terrain", 0, 0, width, height, 1) then
+        return
+    end
     fillRect(ctx, 0, 0, width, height, { 38, 82, 41, 255 })
     local tile = self.images.grass
     if tile then
@@ -86,30 +125,32 @@ function Renderer:DrawOutdoor(width, height)
         nvgFillPaint(ctx, nvgImagePattern(ctx, 0, 0, 48, 48, 0, tile, 0.48))
         nvgFill(ctx)
     end
-    -- Campsite silhouettes frame the fortress without covering the playfield.
-    for index = 1, 18 do
-        local x = ((index * 97) % math.max(1, math.floor(width)))
-        local y = ((index * 173) % math.max(1, math.floor(height)))
-        nvgBeginPath(ctx)
-        nvgCircle(ctx, x, y, 9 + index % 9)
-        nvgFillColor(ctx, nvgRGBA(20, 58, 31, 115))
-        nvgFill(ctx)
+end
+
+function Renderer:DrawMapDecorations()
+    local unit = MapData.pixelsPerWorldUnit
+    for index = 1, #MapData.decorations do
+        local item = MapData.decorations[index]
+        if item.group ~= "summon" then
+            local width = item.w / item.ppu * math.abs(item.sx) * unit
+            local height = item.h / item.ppu * math.abs(item.sy) * unit
+            local x = MapData.centerX + item.x * unit - width * 0.5
+            local y = MapData.centerY - item.y * unit - height * 0.5
+            self:DrawImage("decor:" .. item.path, x, y, width, height, 1)
+        end
     end
 end
 
 function Renderer:DrawArenaGround(arena)
     local ctx = self.context
-    local wall = 31
-    fillRect(ctx, arena.x, arena.y, arena.size, arena.size, Config.COLORS.wall)
-    local tile = self.images.grass
-    nvgBeginPath(ctx)
-    nvgRect(ctx, arena.x + wall, arena.y + wall, arena.size - wall * 2, arena.size - wall * 2)
-    if tile then
-        nvgFillPaint(ctx, nvgImagePattern(ctx, arena.x + wall, arena.y + wall, 42, 42, 0, tile, 0.92))
-    else
-        nvgFillColor(ctx, rgba(Config.COLORS.grass))
+    if self:DrawImage("wall", 0, 0, UIData.designWidth, UIData.designHeight, 1) then
+        return
     end
-    nvgFill(ctx)
+    local wall = 82
+    fillRect(ctx, arena.x, arena.y, arena.size, wall, Config.COLORS.wall)
+    fillRect(ctx, arena.x, arena.y + arena.size - wall, arena.size, wall, Config.COLORS.wall)
+    fillRect(ctx, arena.x, arena.y + wall, wall, arena.size - wall * 2, Config.COLORS.wall)
+    fillRect(ctx, arena.x + arena.size - wall, arena.y + wall, wall, arena.size - wall * 2, Config.COLORS.wall)
 
     -- Dark stone wall courses and the warm lamps seen on every side.
     local segments = 14
@@ -136,7 +177,7 @@ end
 
 function Renderer:DrawWallFlashes(arena)
     local ctx = self.context
-    local thickness = 31
+    local thickness = 82
     for side = 1, 4 do
         local alpha = self.battle.wallFlash[side] / 0.16
         if alpha > 0 then
@@ -168,19 +209,23 @@ end
 
 function Renderer:DrawDefenders(elapsed)
     local battle = self.battle
-    local count = battle:GetArcherCountPerSide()
-    local visualCount = math.min(24, count)
-    local size = visualCount > 14 and 25 or 30
+    local stats = battle:GetStats()
     for side = 1, 4 do
+        local count = battle:GetArcherCountForSide(side, stats)
+        local visualCount = math.min(52, count)
+        local size = visualCount > 14 and 25 or 30
+        local archer = battle:GetArcherForSide(side) or Config.ARCHER
         for slot = 1, visualCount do
             local x, y = battle:GetDefenderPosition(side, slot, visualCount)
             local bob = math.sin(elapsed * 3 + slot * 0.7) * 0.7
-            self:DrawImage("archer", x - size * 0.5, y - size * 0.72 + bob, size, size, 1)
+            self:DrawImage("archer:" .. tostring(archer.id), x - size * 0.5, y - size * 0.72 + bob, size, size, 1)
         end
         -- Heroes are part of the four-wall force; draw them slightly outside the captain line.
-        local hx, hy = battle:GetDefenderPosition(side, 1, 1)
-        if side == 1 then hy = hy - 14 elseif side == 2 then hx = hx + 14 elseif side == 3 then hy = hy + 14 else hx = hx - 14 end
-        self:DrawImage("hero", hx - 17, hy - 20, 34, 34, 1)
+        local hero = battle:GetHeroForSide(side)
+        if hero then
+            local hx, hy = battle:GetHeroPosition(side)
+            self:DrawImage("hero:" .. tostring(hero.id), hx - 17, hy - 20, 34, 34, 1)
+        end
     end
 end
 
@@ -285,21 +330,21 @@ function Renderer:DrawMessage(width)
 end
 
 function Renderer:Render()
-    local physicalW = graphics:GetWidth()
-    local physicalH = graphics:GetHeight()
-    local dpr = math.max(1, graphics:GetDPR())
-    local width = physicalW / dpr
-    local height = physicalH / dpr
-    local size = math.min(height - 48, width * 0.62)
-    size = math.max(270, size)
-    local x = (width - size) * 0.5 + math.min(22, width * 0.02)
-    local y = math.max(12, (height - size - 26) * 0.5)
-    self.battle:SetArena(x, y, size)
+    if self.battle.state ~= "running" then
+        return
+    end
+    local width, height, dpr = self:UpdateViewport()
+    self.battle:SetArena(UIData.arena.x, UIData.arena.y, UIData.arena.size)
     local arena = self.battle.arena
     local elapsed = GetTime():GetElapsedTime()
 
     nvgBeginFrame(self.context, width, height, dpr)
-    self:DrawOutdoor(width, height)
+    fillRect(self.context, 0, 0, width, height, { 0, 0, 0, 255 })
+    nvgSave(self.context)
+    nvgTranslate(self.context, self.viewport.offsetX, self.viewport.offsetY)
+    nvgScale(self.context, self.viewport.scale, self.viewport.scale)
+    self:DrawOutdoor(UIData.designWidth, UIData.designHeight)
+    self:DrawMapDecorations()
     self:DrawArenaGround(arena)
     self:DrawWallFlashes(arena)
     self:DrawPortal(arena, elapsed)
@@ -308,7 +353,8 @@ function Renderer:Render()
     self:DrawProjectiles()
     self:DrawCursor()
     self:DrawVFX()
-    self:DrawMessage(width)
+    self:DrawMessage(UIData.designWidth)
+    nvgRestore(self.context)
     nvgEndFrame(self.context)
 end
 

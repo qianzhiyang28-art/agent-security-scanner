@@ -38,12 +38,32 @@ Config.SIDES = {
 }
 
 Config.ARCHER = {
+    id = 20001,
     name = "弓箭手-艾琳",
+    icon = "image/nightgate/heroes/asset_1b61c80a.png",
     sprite = "image/nightgate/heroes/elfsharpshooter_6bad7f61.png",
     damage = 1,
     interval = 0.82,
     projectileSpeed = 410,
 }
+
+-- Original archer leaders and traits from battle_tbhero.json/battle_tbtrait.json.
+Config.ARCHERS = {
+    {
+        id = 20001, name = "弓箭手-艾琳", unlockAttribute = 0,
+        icon = "image/nightgate/heroes/asset_1b61c80a.png", sprite = Config.ARCHER.sprite,
+        passiveId = 80000, passiveUnlockAttribute = 69, passiveAttribute = 68, passiveValue = 2,
+    },
+    {
+        id = 20002, name = "弓箭手-米娅", unlockAttribute = 70,
+        icon = "image/nightgate/items/-_c1eef605.png", sprite = Config.ARCHER.sprite,
+        passiveId = 80001, passiveUnlockAttribute = 0, passiveAttribute = 67, passiveValue = 1.5,
+    },
+}
+Config.ARCHER_BY_ID = {}
+for index = 1, #Config.ARCHERS do
+    Config.ARCHER_BY_ID[Config.ARCHERS[index].id] = Config.ARCHERS[index]
+end
 
 Config.HERO = {
     name = "奥术师",
@@ -52,6 +72,15 @@ Config.HERO = {
     interval = 1.0,
     specialEvery = 8,
 }
+
+Config.HEROES = OriginalData.HeroDefinitions
+Config.HERO_BY_ID = {}
+Config.HERO_BY_UNLOCK_ATTRIBUTE = {}
+for index = 1, #Config.HEROES do
+    local hero = Config.HEROES[index]
+    Config.HERO_BY_ID[hero.id] = hero
+    Config.HERO_BY_UNLOCK_ATTRIBUTE[hero.unlockAttribute] = hero
+end
 
 Config.CURSOR = {
     sprite = "image/nightgate/input/cursor_d7219acf.png",
@@ -90,10 +119,19 @@ Config.LEVELS = {
     { duration = 15, difficulty = 720, hp = 3810, atk = 114, crystal = 3, boss = "goblinBoss", waves = { "ghost", "axeGoblin", "goblinBoss", "wolf", "twinSkeleton" } },
 }
 
--- Replace the early vertical-slice subset with every shipped monster wave and all 32 nights.
+-- Replace the early vertical-slice subset with the shipped 30-night campaign.
+-- The two remaining level rows are the final-night encounter and an internal test map.
 Config.MONSTERS = OriginalData.MonsterDefinitions
 Config.MONSTER_WAVES = OriginalData.MonsterWaves
-Config.LEVELS = OriginalData.Levels
+Config.LEVELS = {}
+for index = 1, OriginalData.CampaignLevelCount do
+    Config.LEVELS[index] = OriginalData.Levels[index]
+end
+Config.CAMPAIGN_NIGHT_COUNT = #Config.LEVELS
+Config.FINAL_NIGHT_LEVEL = OriginalData.Levels[OriginalData.FinalNightLevelIndex]
+Config.TEST_LEVEL = OriginalData.Levels[OriginalData.TestLevelIndex]
+Config.FINAL_NIGHT_DIFFICULTIES = OriginalData.FinalNightDifficulties
+Config.MAX_FINAL_DIFFICULTY = 5
 
 Config.EQUIPMENT_BY_ID = OriginalData.EquipmentById
 Config.EQUIPMENT_ORDER = OriginalData.EquipmentOrder

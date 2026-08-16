@@ -55,17 +55,18 @@ function Stop()
 end
 
 local function setCursorFromPhysical(x, y)
-    if not battle_ then
+    if not battle_ or not battleRenderer_ then
         return
     end
-    local dpr = math.max(1, graphics:GetDPR())
-    battle_:SetCursor(x / dpr, y / dpr)
+    local designX, designY = battleRenderer_:ScreenToDesign(x, y)
+    battle_:SetCursor(designX, designY)
 end
 
 ---@param eventType string
 ---@param eventData UpdateEventData
 function HandleUpdate(eventType, eventData)
     local dt = eventData["TimeStep"]:GetFloat()
+    audioManager_:SetMusic(battle_.state == "running" and "battle" or "home")
     audioManager_:Update(dt)
     if not appUI_:IsBlocking() then
         battle_:Update(dt)
@@ -120,7 +121,11 @@ function HandleKeyDown(eventType, eventData)
         battle_:ReturnHome()
         appUI_:Refresh(true)
     elseif key == KEY_SPACE and battle_.state ~= "running" then
-        battle_:StartNight()
+        if battle_:IsFinalNightUnlocked() then
+            battle_:StartFinalNight(battle_.finalDifficultySelected)
+        else
+            battle_:StartNight()
+        end
         appUI_:Refresh(true)
     end
 end

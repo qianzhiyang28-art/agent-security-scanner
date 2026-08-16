@@ -1,6 +1,7 @@
 local Config = require("nightgate.Config")
 local Skills = require("nightgate.Skills")
 local Equipment = require("nightgate.Equipment")
+local WallData = require("nightgate.OriginalWallData")
 
 local Battle = {}
 Battle.__index = Battle
@@ -54,6 +55,10 @@ function Battle.New(saveData)
     self.crystals = saveData.crystals or 0
     self.bestNight = saveData.bestNight or 1
     self.nextNight = clamp(saveData.nextNight or 1, 1, #Config.LEVELS)
+    self.finalDifficultyUnlocked = clamp(math.floor(tonumber(saveData.finalDifficultyUnlocked) or 0), 0, Config.MAX_FINAL_DIFFICULTY)
+    self.finalDifficultySelected = clamp(math.floor(tonumber(saveData.finalDifficultySelected) or 0), 0, Config.MAX_FINAL_DIFFICULTY)
+    self.selectedArchers = copyTable(saveData.selectedArchers)
+    self.selectedHeroes = copyTable(saveData.selectedHeroes)
     self.skillLevels = copyTable(saveData.skillLevels)
     self.quickDamageLevel = saveData.quickDamageLevel or 0
     self.quickWallLevel = saveData.quickWallLevel or 0
@@ -66,6 +71,8 @@ function Battle.New(saveData)
     self.arena = { x = 210, y = 38, size = 440 }
     self.cursor = { x = 430, y = 270, visible = false, pulse = 0 }
     self.state = "home"
+    self.activeMode = "campaign"
+    self.finalDifficulty = 0
     self.resultMessage = ""
     self.message = ""
     self.messageTimer = 0
@@ -86,6 +93,7 @@ function Battle:ClearTransient()
     self.randomCursorTimer = 4
     self.wallRegenTimer = 4
     self.equipmentDrops = 0
+    self.runDrops = {}
     self.wallFlash = { 0, 0, 0, 0 }
     self.shake = 0
 end
@@ -108,13 +116,154 @@ function Battle:GetStats()
     return Skills.GetStats(self)
 end
 
-function Battle:GetArcherCountPerSide()
-    return math.max(2, math.ceil(self:GetStats().archerCount / 4))
+function Battle:GetArcherCountForSide(sideIndex, stats)
+    sideIndex = clamp(math.floor(tonumber(sideIndex) or 1), 1, 4)
+    local total = math.max(0, math.floor((stats or self:GetStats()).archerCount or 0))
+    local base = math.floor(total / 4)
+    return base + (sideIndex <= total % 4 and 1 or 0)
 end
 
-function Battle:StartNight()
-    self.night = self.nextNight
-    self.levelConfig = self:GetLevelConfig()
+function Battle:GetArcherCountPerSide(sideIndex, stats)
+    return self:GetArcherCountForSide(sideIndex, stats)
+end
+
+function Battle:IsArcherUnlocked()
+    return Skills.IsArcherUnlocked(self.skillLevels)
+end
+
+function Battle:GetUnlockedArchers()
+    return Skills.GetUnlockedArchers(self.skillLevels)
+end
+
+function Battle:GetArcherForSide(sideIndex)
+    return Skills.GetArcherForSide(self.skillLevels, self.selectedArchers, sideIndex)
+end
+
+function Battle:CycleArcher(sideIndex)
+    sideIndex = clamp(math.floor(tonumber(sideIndex) or 1), 1, 4)
+    local archers = self:GetUnlockedArchers()
+    if #archers == 0 then
+        self.message = self:GetRoleUnlockMessage(sideIndex, "captain")
+        self.messageTimer = 1.8
+        return false
+    end
+    local current = self:GetArcherForSide(sideIndex)
+    local nextIndex = 1
+    for index = 1, #archers do
+        if current and archers[index].id == current.id then
+            nextIndex = index % #archers + 1
+            break
+        end
+    end
+    self.selectedArchers[sideIndex] = archers[nextIndex].id
+    self.message = "已选择 " .. archers[nextIndex].name
+    self.messageTimer = 1.8
+    self.dirtySave = true
+    return true
+end
+
+function Battle:IsFinalNightUnlocked()
+    return self.bestNight >= Config.CAMPAIGN_NIGHT_COUNT
+end
+
+function Battle:GetUnlockedHeroes()
+    return Skills.GetUnlockedHeroes(self.skillLevels)
+end
+
+function Battle:GetHeroForSide(sideIndex)
+    return Skills.GetHeroForSide(self.skillLevels, self.selectedHeroes, sideIndex)
+end
+
+function Battle:IsRoleUnlocked(sideIndex, role)
+    if role == "captain" then
+        return self:IsArcherUnlocked()
+    elseif role == "hero" then
+        return self:GetHeroForSide(sideIndex) ~= nil
+    end
+    return false
+end
+
+function Battle:GetRoleUnlockMessage(sideIndex, role)
+    if role == "captain" then
+        return "需在技能树点亮「召唤弓箭手人数」"
+    elseif #self:GetUnlockedHeroes() == 0 then
+        return "需先在技能树单独解锁英雄"
+    elseif not self:GetHeroForSide(sideIndex) then
+        return "点击头像为这面城墙部署英雄"
+    end
+    return "角色已解锁"
+end
+
+function Battle:CycleHero(sideIndex)
+    sideIndex = clamp(math.floor(tonumber(sideIndex) or 1), 1, 4)
+    local heroes = self:GetUnlockedHeroes()
+    if #heroes == 0 then
+        self.message = "尚未在技能树中解锁英雄"
+        self.messageTimer = 1.8
+        return false
+    end
+    local current = self:GetHeroForSide(sideIndex)
+    local nextIndex = 1
+    for index = 1, #heroes do
+        if current and heroes[index].id == current.id then
+            nextIndex = index % #heroes + 1
+            break
+        end
+    end
+    self.selectedHeroes[sideIndex] = heroes[nextIndex].id
+    self.message = "已选择 " .. heroes[nextIndex].name
+    self.messageTimer = 1.8
+    self.dirtySave = true
+    return true
+end
+
+function Battle:GetFinalDifficultyConfig(difficulty)
+    difficulty = clamp(math.floor(tonumber(difficulty) or 0), 0, Config.MAX_FINAL_DIFFICULTY)
+    return Config.FINAL_NIGHT_DIFFICULTIES[difficulty]
+end
+
+function Battle:BuildFinalLevelConfig(difficulty)
+    local source = Config.FINAL_NIGHT_LEVEL
+    local difficultyConfig = self:GetFinalDifficultyConfig(difficulty)
+    local modifiers = difficultyConfig.modifiers or {}
+    local level = copyTable(source)
+    level.difficulty = level.difficulty + (difficultyConfig.levelDifficultyAdd or 0)
+    level.hp = level.hp + (modifiers[79] or 0)
+    level.atk = level.atk + (modifiers[80] or 0)
+    level.moveSpeed = modifiers[81] or 0
+    level.crystal = level.crystal + (modifiers[59] or 0)
+    level.settlementGoldBonus = modifiers[64] or 0
+    level.settlementCrystalBonus = modifiers[65] or 0
+    level.dropRateBonus = modifiers[82] or 0
+    level.finalDifficulty = difficultyConfig.difficulty
+    return level
+end
+
+function Battle:UnlockFinalDifficulty(difficulty)
+    difficulty = clamp(math.floor(tonumber(difficulty) or 0), 0, Config.MAX_FINAL_DIFFICULTY)
+    if not self:IsFinalNightUnlocked() then
+        return false, "最终之夜尚未解锁"
+    end
+    if difficulty <= self.finalDifficultyUnlocked then
+        return true, "已解锁"
+    end
+    if difficulty ~= self.finalDifficultyUnlocked + 1 then
+        return false, "请先解锁上一难度"
+    end
+    local config = self:GetFinalDifficultyConfig(difficulty)
+    if self.gold < config.cost then
+        return false, "金币不足"
+    end
+    self.gold = self.gold - config.cost
+    self.finalDifficultyUnlocked = difficulty
+    self.finalDifficultySelected = difficulty
+    self.dirtySave = true
+    return true, "难度 " .. tostring(difficulty) .. " 已解锁"
+end
+
+function Battle:BeginLevel(levelConfig, mode)
+    self.levelConfig = levelConfig
+    self.activeMode = mode or "campaign"
     self.state = "running"
     self.resultMessage = ""
     self:ClearTransient()
@@ -128,6 +277,8 @@ function Battle:StartNight()
     self.bossSpawned = false
     self.waveSpawnCounts = {}
     self.crystalRemaining = (self.levelConfig.crystal or 0) + math.floor(stats.extraCrystalMonsters or 0)
+    self.runStartGold = self.gold
+    self.runStartCrystals = self.crystals
     local averageDifficulty = 0
     local normalCount = 0
     for index = 1, #self.levelConfig.waves do
@@ -140,10 +291,35 @@ function Battle:StartNight()
     averageDifficulty = normalCount > 0 and averageDifficulty / normalCount or 1
     local expectedCount = math.max(1, self.levelConfig.difficulty / averageDifficulty)
     self.spawnInterval = math.max(0.08, self.levelConfig.duration / expectedCount)
-    self.message = "第 " .. tostring(self.night) .. " 晚"
+    self.message = self.activeMode == "final" and ("最终之夜 · 难度 " .. tostring(self.finalDifficulty)) or ("第 " .. tostring(self.night) .. " 晚")
     self.messageTimer = 2.2
     self.cursor.visible = true
     self:PushEvent("wave")
+    return true
+end
+
+function Battle:StartNight()
+    self.night = self.nextNight
+    self.finalDifficulty = 0
+    return self:BeginLevel(self:GetLevelConfig(), "campaign")
+end
+
+function Battle:StartFinalNight(difficulty)
+    difficulty = clamp(math.floor(tonumber(difficulty) or self.finalDifficultySelected or 0), 0, Config.MAX_FINAL_DIFFICULTY)
+    if not self:IsFinalNightUnlocked() then
+        self.message = "通关第 30 晚后解锁最终之夜"
+        self.messageTimer = 1.8
+        return false
+    end
+    if difficulty > self.finalDifficultyUnlocked then
+        self.message = "该难度尚未解锁"
+        self.messageTimer = 1.8
+        return false
+    end
+    self.night = Config.CAMPAIGN_NIGHT_COUNT
+    self.finalDifficulty = difficulty
+    self.finalDifficultySelected = difficulty
+    return self:BeginLevel(self:BuildFinalLevelConfig(difficulty), "final")
 end
 
 function Battle:ReturnHome()
@@ -151,6 +327,15 @@ function Battle:ReturnHome()
         self.state = "home"
         self.resultMessage = "本轮已暂停"
     end
+end
+
+function Battle:DismissResult()
+    if self.state == "victory" or self.state == "defeat" then
+        self.state = "home"
+        self.cursor.visible = false
+        return true
+    end
+    return false
 end
 
 function Battle:PushEvent(name)
@@ -195,7 +380,8 @@ end
 function Battle:GetWallTarget(sideIndex)
     local side = Config.SIDES[sideIndex]
     local arena = self.arena
-    local inset = 24
+    -- The shipped arena's damage line is the inner edge of its thick stone wall.
+    local inset = 82
     local along = 0.18 + math.random() * 0.64
     if side.id == "top" then
         return arena.x + arena.size * along, arena.y + inset
@@ -216,18 +402,26 @@ function Battle:ChooseMonsterId()
         return crystalWave.monsterIds[math.random(1, #crystalWave.monsterIds)], 0, crystalWaveId
     end
     local candidates = {}
+    local bossWaves = {}
+    local totalBossDifficulty = 0
+    local minimumNormalDifficulty = math.huge
     for index = 1, #self.levelConfig.waves do
         local waveId = self.levelConfig.waves[index]
         local wave = Config.MONSTER_WAVES[waveId]
-        if wave and wave.boss and not self.bossSpawned and wave.difficulty <= self.spawnBudget then
-            if self.spawnBudget <= wave.difficulty then
-                self.bossSpawned = true
-                local monsterId = wave.monsterIds[math.random(1, #wave.monsterIds)]
-                return monsterId, wave.difficulty, waveId
-            end
-        elseif wave and not wave.boss and wave.difficulty <= self.spawnBudget then
+        local spawned = self.waveSpawnCounts[waveId] or 0
+        local withinLimit = wave and (wave.maxRandomCount < 0 or spawned < wave.maxRandomCount)
+        if wave and withinLimit and wave.boss and wave.difficulty <= self.spawnBudget then
+            bossWaves[#bossWaves + 1] = wave
+            totalBossDifficulty = totalBossDifficulty + wave.difficulty
+        elseif wave and withinLimit and not wave.boss and wave.difficulty <= self.spawnBudget then
             candidates[#candidates + 1] = wave
+            minimumNormalDifficulty = math.min(minimumNormalDifficulty, wave.difficulty)
         end
+    end
+    if #bossWaves > 0 and (#candidates == 0 or self.spawnBudget <= totalBossDifficulty + minimumNormalDifficulty) then
+        local bossWave = bossWaves[1]
+        local monsterId = bossWave.monsterIds[math.random(1, #bossWave.monsterIds)]
+        return monsterId, bossWave.difficulty, bossWave.id
     end
     if #candidates == 0 then
         return nil
@@ -264,7 +458,7 @@ function Battle:SpawnEnemy()
         ty = ty,
         hp = hp,
         maxHP = hp,
-        speed = archetype.speed * arena.size / 12,
+        speed = archetype.speed * arena.size / 12 * (1 + (self.levelConfig.moveSpeed or 0) / 100),
         wallDamage = math.max(1, math.floor(archetype.wallDamage * atkScale + 0.5)),
         attackInterval = archetype.attackInterval,
         attackTimer = 0.2 + math.random() * 0.35,
@@ -288,18 +482,33 @@ function Battle:SpawnEnemy()
 end
 
 function Battle:GetDefenderPosition(sideIndex, slot, count)
+    local sidePositions = WallData.positions[sideIndex]
+    local source = sidePositions and sidePositions[math.max(1, math.min(#sidePositions, slot))]
+    if source then
+        return WallData.centerX + source[1] * WallData.pixelsPerWorldUnit,
+            WallData.centerY - source[2] * WallData.pixelsPerWorldUnit
+    end
     local arena = self.arena
     local t = count <= 1 and 0.5 or (slot - 0.5) / count
     local padding = 0.12
     t = padding + t * (1 - padding * 2)
     if sideIndex == 1 then
-        return arena.x + arena.size * t, arena.y + 10
+        return arena.x + arena.size * t, arena.y + 45
     elseif sideIndex == 2 then
-        return arena.x + arena.size - 10, arena.y + arena.size * t
+        return arena.x + arena.size - 45, arena.y + arena.size * t
     elseif sideIndex == 3 then
-        return arena.x + arena.size * (1 - t), arena.y + arena.size - 10
+        return arena.x + arena.size * (1 - t), arena.y + arena.size - 45
     end
-    return arena.x + 10, arena.y + arena.size * (1 - t)
+    return arena.x + 45, arena.y + arena.size * (1 - t)
+end
+
+function Battle:GetHeroPosition(sideIndex)
+    local source = WallData.heroes[sideIndex]
+    if source then
+        return WallData.centerX + source[1] * WallData.pixelsPerWorldUnit,
+            WallData.centerY - source[2] * WallData.pixelsPerWorldUnit
+    end
+    return self:GetDefenderPosition(sideIndex, 1, 1)
 end
 
 function Battle:FindTarget(sideIndex)
@@ -319,12 +528,16 @@ function Battle:FindTarget(sideIndex)
 end
 
 function Battle:ShootSide(sideIndex)
+    local stats = self:GetStats()
+    local total = self:GetArcherCountForSide(sideIndex, stats)
+    if total <= 0 then
+        return
+    end
     local target = self:FindTarget(sideIndex)
     if not target then
         return
     end
-    local stats = self:GetStats()
-    local total = self:GetArcherCountPerSide()
+    local archer = self:GetArcherForSide(sideIndex) or Config.ARCHER
     local visualCount = math.min(12, total)
     local damageScale = total / visualCount
     for slot = 1, visualCount do
@@ -342,6 +555,7 @@ function Battle:ShootSide(sideIndex)
             color = berserk and Config.COLORS.danger or Config.COLORS.gold,
             penetration = stats.projectilePenetration,
             life = 2.2,
+            archerId = archer.id,
         }
     end
     self:PushEvent("bow")
@@ -349,22 +563,25 @@ end
 
 function Battle:HeroShoot(sideIndex)
     local target = self:FindTarget(sideIndex)
-    if not target or #self.projectiles >= Config.MAX_PROJECTILES then
+    local hero = self:GetHeroForSide(sideIndex)
+    if not hero or not target or #self.projectiles >= Config.MAX_PROJECTILES then
         return
     end
-    local x, y = self:GetDefenderPosition(sideIndex, 1, 1)
+    local x, y = self:GetHeroPosition(sideIndex)
     self.heroShots[sideIndex] = self.heroShots[sideIndex] + 1
-    local special = self.heroShots[sideIndex] % Config.HERO.specialEvery == 0
+    local special = self.heroShots[sideIndex] % hero.specialEvery == 0
     local stats = self:GetStats()
-    local projectileCount = 1 + stats.projectileExtraCount
+    local projectileCount = (special and math.max(1, hero.specialCount) or 1) + stats.projectileExtraCount
     if math.random() < stats.projectileExtraChance then
         projectileCount = projectileCount + 1
     end
+    local skillBonus = stats.heroSkillDamageByAttribute[hero.skillAttribute] or 0
+    local damage = special and (hero.specialDamage + skillBonus) or (hero.damage + stats.heroDamage)
     for projectileIndex = 1, math.min(6, projectileCount) do
         self.projectiles[#self.projectiles + 1] = {
             x = x + (projectileIndex - 1) * 2, y = y, target = target, side = sideIndex,
-            damage = (stats.heroDamage + stats.heroSkillDamage * (special and 1 or 0)) * stats.damageMultiplier * (special and 3 or 1),
-            speed = 460,
+            damage = damage * stats.damageMultiplier,
+            speed = hero.projectileSpeed,
             color = special and Config.COLORS.crystal or { 119, 174, 255, 255 },
             penetration = stats.projectilePenetration,
             life = 2.2,
@@ -498,20 +715,22 @@ function Battle:AddEquipmentDrop(drop, stats)
         return false
     end
     local itemId = candidates[math.random(1, #candidates)]
-    self.inventory[#self.inventory + 1] = { id = itemId, level = 0, locked = false }
+    self.inventory[#self.inventory + 1] = { id = itemId, level = 0, locked = false, new = true }
+    self.runDrops[#self.runDrops + 1] = { id = itemId, level = 0, locked = false, new = true }
     self.equipmentDrops = self.equipmentDrops + 1
     local item = Config.EQUIPMENT_BY_ID[itemId]
     self:AddFloatingText(self.arena.x + self.arena.size * 0.5, self.arena.y + self.arena.size * 0.42, "获得 " .. item.name, Config.COLORS.crystal, 15)
     self:PushEvent("upgrade")
     if stats.materialDoubleChance > 0 and math.random() < stats.materialDoubleChance and #self.inventory < Config.EQUIPMENT_CAPACITY then
-        self.inventory[#self.inventory + 1] = { id = itemId, level = 0, locked = false }
+        self.inventory[#self.inventory + 1] = { id = itemId, level = 0, locked = false, new = true }
+        self.runDrops[#self.runDrops + 1] = { id = itemId, level = 0, locked = false, new = true }
         self.equipmentDrops = self.equipmentDrops + 1
     end
     return true
 end
 
 function Battle:RollEquipmentDrop(enemy, stats)
-    local drop = Config.LEVEL_DROPS[self.night]
+    local drop = Config.LEVEL_DROPS[self.levelConfig.dropDay or self.night]
     if not drop or #self.inventory >= Config.EQUIPMENT_CAPACITY then
         return false
     end
@@ -519,7 +738,8 @@ function Battle:RollEquipmentDrop(enemy, stats)
         return false
     end
     local guaranteed = enemy.boss and (drop.bossGuaranteed or 0) > 0
-    if not guaranteed and math.random() * 100 >= (drop.dropRate or 0) then
+    local dropRate = (drop.dropRate or 0) + (self.levelConfig.dropRateBonus or 0)
+    if not guaranteed and math.random() * 100 >= dropRate then
         return false
     end
     return self:AddEquipmentDrop(drop, stats or self:GetStats())
@@ -561,13 +781,24 @@ end
 
 function Battle:FinishVictory()
     self.state = "victory"
-    self.bestNight = math.max(self.bestNight, self.night)
-    if self.night < #Config.LEVELS then
+    if self.activeMode == "final" then
+        local earnedGold = math.max(0, self.gold - (self.runStartGold or self.gold))
+        local earnedCrystals = math.max(0, self.crystals - (self.runStartCrystals or self.crystals))
+        local bonusGold = math.floor(earnedGold * (self.levelConfig.settlementGoldBonus or 0) / 100 + 0.5)
+        local bonusCrystals = math.floor(earnedCrystals * (self.levelConfig.settlementCrystalBonus or 0) / 100 + 0.5)
+        self.gold = self.gold + bonusGold
+        self.crystals = self.crystals + bonusCrystals
+        self.resultMessage = "最终之夜 · 难度 " .. tostring(self.finalDifficulty) .. " 通关"
+        self.finalDifficultySelected = self.finalDifficulty
+    else
+        self.bestNight = math.max(self.bestNight, self.night)
+    end
+    if self.activeMode == "campaign" and self.night < Config.CAMPAIGN_NIGHT_COUNT then
         self.nextNight = self.night + 1
         self.resultMessage = "第 " .. tostring(self.night) .. " 晚守卫成功"
-    else
-        self.nextNight = #Config.LEVELS
-        self.resultMessage = "已通过演示版最终之夜"
+    elseif self.activeMode == "campaign" then
+        self.nextNight = Config.CAMPAIGN_NIGHT_COUNT
+        self.resultMessage = "第 30 晚守卫成功 · 最终之夜已解锁"
     end
     self.gold = self.gold + (self.night == 1 and 3 or 0)
     self.dirtySave = true
@@ -741,8 +972,13 @@ function Battle:Update(timeStep)
         end
         self.heroTimers[sideIndex] = self.heroTimers[sideIndex] - dt
         if self.heroTimers[sideIndex] <= 0 then
-            self:HeroShoot(sideIndex)
-            self.heroTimers[sideIndex] = Config.HERO.interval / stats.heroSpeed
+            local hero = self:GetHeroForSide(sideIndex)
+            if hero then
+                self:HeroShoot(sideIndex)
+                self.heroTimers[sideIndex] = hero.interval / stats.heroSpeed
+            else
+                self.heroTimers[sideIndex] = 0.5
+            end
         end
     end
 

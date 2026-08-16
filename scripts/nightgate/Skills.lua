@@ -7,8 +7,13 @@ local Skills = {}
 Skills.Definitions = OriginalData.SkillDefinitions
 
 local byId = {}
+local unlockSkillByAttribute = {}
 for index = 1, #Skills.Definitions do
-    byId[Skills.Definitions[index].id] = Skills.Definitions[index]
+    local definition = Skills.Definitions[index]
+    byId[definition.id] = definition
+    if definition.attribute >= 37 and definition.attribute <= 45 then
+        unlockSkillByAttribute[definition.attribute] = definition.id
+    end
 end
 
 local function clamp(value, low, high)
@@ -27,6 +32,92 @@ end
 
 function Skills.GetDefinition(id)
     return byId[id]
+end
+
+function Skills.GetUnlockedHeroes(levels)
+    local heroes = {}
+    for index = 1, #Config.HEROES do
+        local hero = Config.HEROES[index]
+        local skillId = unlockSkillByAttribute[hero.unlockAttribute]
+        if skillId and Skills.GetLevel(levels, skillId) > 0 then
+            heroes[#heroes + 1] = hero
+        end
+    end
+    return heroes
+end
+
+function Skills.GetHeroForSide(levels, selectedHeroes, sideIndex)
+    sideIndex = clamp(math.floor(tonumber(sideIndex) or 1), 1, 4)
+    local heroes = Skills.GetUnlockedHeroes(levels)
+    local selectedId = tonumber(selectedHeroes and (selectedHeroes[sideIndex] or selectedHeroes[tostring(sideIndex)]))
+    if selectedId then
+        for index = 1, #heroes do
+            if heroes[index].id == selectedId then
+                return heroes[index]
+            end
+        end
+    end
+    return heroes[sideIndex]
+end
+
+function Skills.GetArcherCount(levels)
+    local count = 0
+    for index = 1, #Skills.Definitions do
+        local definition = Skills.Definitions[index]
+        if definition.attribute == 33 then
+            local level = math.min(Skills.GetLevel(levels, definition.id), #definition.values)
+            for valueIndex = 1, level do
+                count = count + (tonumber(definition.values[valueIndex]) or 0)
+            end
+        end
+    end
+    return math.max(0, math.floor(count + 0.5))
+end
+
+function Skills.IsArcherUnlocked(levels)
+    return Skills.GetArcherCount(levels) > 0
+end
+
+function Skills.GetAttributeValue(levels, attribute)
+    local total = 0
+    for index = 1, #Skills.Definitions do
+        local definition = Skills.Definitions[index]
+        if definition.attribute == attribute then
+            local level = math.min(Skills.GetLevel(levels, definition.id), #definition.values)
+            for valueIndex = 1, level do
+                total = total + (tonumber(definition.values[valueIndex]) or 0)
+            end
+        end
+    end
+    return total
+end
+
+function Skills.GetUnlockedArchers(levels)
+    local archers = {}
+    if not Skills.IsArcherUnlocked(levels) then
+        return archers
+    end
+    for index = 1, #Config.ARCHERS do
+        local archer = Config.ARCHERS[index]
+        if archer.unlockAttribute == 0 or Skills.GetAttributeValue(levels, archer.unlockAttribute) > 0 then
+            archers[#archers + 1] = archer
+        end
+    end
+    return archers
+end
+
+function Skills.GetArcherForSide(levels, selectedArchers, sideIndex)
+    sideIndex = clamp(math.floor(tonumber(sideIndex) or 1), 1, 4)
+    local archers = Skills.GetUnlockedArchers(levels)
+    local selectedId = tonumber(selectedArchers and (selectedArchers[sideIndex] or selectedArchers[tostring(sideIndex)]))
+    if selectedId then
+        for index = 1, #archers do
+            if archers[index].id == selectedId then
+                return archers[index]
+            end
+        end
+    end
+    return archers[1]
 end
 
 function Skills.GetLevel(levels, id)
@@ -69,6 +160,21 @@ function Skills.GetNodeState(levels, definition, bestNight)
         return "owned"
     end
     return "available"
+end
+
+function Skills.IsRevealed(levels, definition)
+    if not definition then
+        return false
+    end
+    if #definition.parents == 0 or Skills.GetLevel(levels, definition.id) > 0 then
+        return true
+    end
+    for index = 1, #definition.parents do
+        if Skills.GetLevel(levels, definition.parents[index]) > 0 then
+            return true
+        end
+    end
+    return false
 end
 
 function Skills.GetCost(levels, id)
@@ -131,12 +237,14 @@ local function addAttribute(stats, attribute, value)
         stats.archerBerserkChance = stats.archerBerserkChance + value / 100
     elseif attribute == 35 then
         stats.archerBossBonus = stats.archerBossBonus + value / 100
+    elseif attribute >= 37 and attribute <= 45 then
+        stats.heroUnlocks[attribute] = true
     elseif attribute == 46 then
         stats.heroDamage = stats.heroDamage + value
     elseif attribute == 47 then
         stats.heroCooldownReduction = stats.heroCooldownReduction + value / 100
     elseif attribute == 48 or attribute == 49 or attribute == 50 then
-        stats.heroSkillDamage = stats.heroSkillDamage + value
+        stats.heroSkillDamageByAttribute[attribute] = stats.heroSkillDamageByAttribute[attribute] + value
     elseif attribute == 52 then
         stats.wallFlat = stats.wallFlat + value
     elseif attribute == 54 then
@@ -157,17 +265,33 @@ local function addAttribute(stats, attribute, value)
         stats.crystalQualityChance = stats.crystalQualityChance + value / 100
     elseif attribute == 63 then
         stats.normalCrystalChance = stats.normalCrystalChance + value / 100
+    elseif attribute == 69 then
+        stats.archerEileenPassiveUnlocked = value > 0 or stats.archerEileenPassiveUnlocked
+    elseif attribute == 70 then
+        stats.archerMiaUnlocked = value > 0 or stats.archerMiaUnlocked
+    elseif attribute == 71 then
+        stats.explosiveArrowUnlocked = value > 0 or stats.explosiveArrowUnlocked
     end
 end
 
-local function addEquipment(stats, equipment)
+local function roleIsActive(battle, wallIndex, role, archerUnlocked)
+    if role == "captain" then
+        return archerUnlocked
+    elseif role == "hero" then
+        return Skills.GetHeroForSide(battle.skillLevels, battle.selectedHeroes, wallIndex) ~= nil
+    end
+    return false
+end
+
+local function addEquipment(stats, equipment, battle, archerUnlocked)
     if type(equipment) ~= "table" then
         return
     end
-    for _, wall in pairs(equipment) do
+    for wallKey, wall in pairs(equipment) do
         if type(wall) == "table" then
-            for _, roleSlots in pairs(wall) do
-                if type(roleSlots) == "table" then
+            local wallIndex = clamp(math.floor(tonumber(wallKey) or 1), 1, 4)
+            for role, roleSlots in pairs(wall) do
+                if type(roleSlots) == "table" and roleIsActive(battle, wallIndex, role, archerUnlocked) then
                     for _, instance in pairs(roleSlots) do
                         local itemId, level = getItemInstance(instance)
                         local item = Config.EQUIPMENT_BY_ID[itemId]
@@ -198,14 +322,15 @@ function Skills.GetStats(battle)
         wallDefense = 0,
         wallDodge = 0,
         wallRegen = 0,
-        archerCount = 8,
+        archerCount = 0,
         archerDamage = Config.ARCHER.damage,
         archerCooldownReduction = 0,
         archerBerserkChance = 0,
         archerBossBonus = 0,
-        heroDamage = Config.HERO.damage,
+        heroDamage = 0,
         heroCooldownReduction = 0,
-        heroSkillDamage = 0,
+        heroSkillDamageByAttribute = { [48] = 0, [49] = 0, [50] = 0 },
+        heroUnlocks = {},
         allDamageBonus = 0,
         globalCrit = 0,
         globalCritDamage = 0,
@@ -222,6 +347,9 @@ function Skills.GetStats(battle)
         materialDoubleChance = 0,
         crystalQualityChance = 0,
         normalCrystalChance = 0,
+        archerEileenPassiveUnlocked = false,
+        archerMiaUnlocked = false,
+        explosiveArrowUnlocked = false,
     }
     local levels = battle.skillLevels or {}
     for index = 1, #Skills.Definitions do
@@ -231,7 +359,10 @@ function Skills.GetStats(battle)
             addAttribute(stats, definition.attribute, definition.values[valueIndex])
         end
     end
-    addEquipment(stats, battle.equipment)
+    stats.unlockedHeroes = Skills.GetUnlockedHeroes(levels)
+    stats.archerCount = math.max(0, math.floor(stats.archerCount + 0.5))
+    stats.archerUnlocked = stats.archerCount > 0
+    addEquipment(stats, battle.equipment, battle, stats.archerUnlocked)
 
     local damageLevel = math.max(0, math.floor(tonumber(battle.quickDamageLevel) or 0))
     local wallLevel = math.max(0, math.floor(tonumber(battle.quickWallLevel) or 0))

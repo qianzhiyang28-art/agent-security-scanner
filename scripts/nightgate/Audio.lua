@@ -16,6 +16,11 @@ local PATHS = {
     defeat = "audio/nightgate/defeat.wav",
 }
 
+local MUSIC_PATHS = {
+    home = "audio/nightgate/02-home_town_orchestral.wav",
+    battle = "audio/nightgate/04_mountaingstrongholdbattle_orchestral.wav",
+}
+
 local MIN_INTERVAL = {
     bow = 0.08,
     hit = 0.06,
@@ -31,6 +36,12 @@ function Audio.New()
     self.sourceIndex = 0
     self.cooldowns = {}
     self.sounds = {}
+    self.music = {}
+    self.currentMusic = nil
+    local musicNode = self.root:CreateChild("Music")
+    self.musicSource = musicNode:CreateComponent("SoundSource")
+    self.musicSource.soundType = "Music"
+    self.musicSource.gain = 0.34
     for index = 1, 10 do
         local node = self.root:CreateChild("Sfx" .. tostring(index))
         local source = node:CreateComponent("SoundSource")
@@ -41,7 +52,21 @@ function Audio.New()
     for id, path in pairs(PATHS) do
         self.sounds[id] = cache:GetResource("Sound", path)
     end
+    for id, path in pairs(MUSIC_PATHS) do
+        local sound = cache:GetResource("Sound", path)
+        if sound then sound.looped = true end
+        self.music[id] = sound
+    end
     return self
+end
+
+function Audio:SetMusic(id)
+    if self.currentMusic == id then return end
+    local sound = self.music[id]
+    if not sound then return end
+    self.musicSource:Stop()
+    self.musicSource:Play(sound)
+    self.currentMusic = id
 end
 
 function Audio:Update(dt)

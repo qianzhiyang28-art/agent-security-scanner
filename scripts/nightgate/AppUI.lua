@@ -2,288 +2,681 @@ local UI = require("urhox-libs/UI")
 local Config = require("nightgate.Config")
 local Skills = require("nightgate.Skills")
 local Equipment = require("nightgate.Equipment")
+local UIData = require("nightgate.OriginalUIData")
+local SkillCanvas = require("nightgate.SkillCanvas")
 
 local AppUI = {}
 AppUI.__index = AppUI
 
+local WHITE = { 241, 236, 220, 255 }
+local MUTED = { 172, 157, 172, 255 }
+local DARK = { 13, 8, 17, 255 }
+local PANEL = { 24, 15, 28, 250 }
+local BORDER = { 89, 61, 91, 255 }
+local GOLD = { 226, 161, 40, 255 }
+local TRANSPARENT = { 0, 0, 0, 0 }
+
 local QUALITY_COLORS = {
-    [0] = { 150, 150, 150, 255 },
-    [1] = { 68, 196, 84, 255 },
-    [2] = { 77, 130, 235, 255 },
-    [3] = { 164, 82, 219, 255 },
-    [4] = { 232, 150, 48, 255 },
-    [5] = { 238, 78, 84, 255 },
+    [0] = { 146, 146, 146, 255 }, [1] = { 66, 186, 75, 255 },
+    [2] = { 70, 119, 220, 255 }, [3] = { 157, 72, 208, 255 },
+    [4] = { 226, 142, 42, 255 }, [5] = { 218, 64, 66, 255 },
 }
 
-local NODE_COLORS = {
-    locked = Config.COLORS.locked,
-    available = Config.COLORS.gold,
-    owned = Config.COLORS.unlocked,
-    maxed = Config.COLORS.crystal,
+local BUTTON = "image/nightgate/ui/1_basic_button.png"
+local BLUE_BUTTON = "image/nightgate/ui/1_blue_button_s.png"
+local GRAY_BUTTON = "image/nightgate/ui/1_gray_button_s.png"
+local ORANGE_BUTTON = "image/nightgate/ui/1_orange_button_s.png"
+local VIOLET_BUTTON = "image/nightgate/ui/1_violet_button_s.png"
+local EQUIPMENT_UI = "image/nightgate/ui/equipment/"
+local EQUIPMENT_CELL_BG = EQUIPMENT_UI .. "equipment_cell_bg.png"
+local EQUIPMENT_CELL_BORDER = EQUIPMENT_UI .. "equipment_cell_border.png"
+local EQUIPMENT_ADD_BG = EQUIPMENT_UI .. "equipment_add_bg.png"
+local EQUIPMENT_ADD_ICON = EQUIPMENT_UI .. "equipment_add_icon.png"
+local EQUIPMENT_DETAIL_WINDOW = EQUIPMENT_UI .. "detail_window.png"
+local EQUIPMENT_DETAIL_CLOSE = EQUIPMENT_UI .. "detail_close.png"
+local EQUIPMENT_DETAIL_LOCK = EQUIPMENT_UI .. "detail_lock_button.png"
+local EQUIPMENT_DETAIL_BUTTON = EQUIPMENT_UI .. "detail_button.png"
+local EQUIPMENT_DETAIL_ACTION = EQUIPMENT_UI .. "detail_action_button.png"
+local TOPBAR_UI = "image/nightgate/ui/topbar/"
+local ROLE_LOCK = "image/nightgate/ui/lock.png"
+
+local DIRECTION_IMAGES = {
+    EQUIPMENT_UI .. "direction_up.png",
+    EQUIPMENT_UI .. "direction_right.png",
+    EQUIPMENT_UI .. "direction_down.png",
+    EQUIPMENT_UI .. "direction_left.png",
 }
 
-local BRANCH_NAMES = { "指针", "城墙", "英雄", "弓箭手" }
-local SLOT_NAMES = {
-    captain = { "弓", "箭矢" },
-    hero = { "法杖", "戒指" },
-}
+local function transparentButton(props)
+    props.backgroundColor = TRANSPARENT
+    props.borderColor = TRANSPARENT
+    props.borderWidth = 0
+    props.backgroundImageOpacity = 0
+    props.text = props.text or ""
+    return UI.Button(props)
+end
 
 function AppUI.New(battle)
     local self = setmetatable({}, AppUI)
     self.battle = battle
+    local logicalW = graphics:GetWidth() / math.max(1, graphics:GetDPR())
+    local logicalH = graphics:GetHeight() / math.max(1, graphics:GetDPR())
+    self.scale = math.min(logicalW / UIData.designWidth, logicalH / UIData.designHeight)
+    self.offsetX = (logicalW - UIData.designWidth * self.scale) * 0.5
+    self.offsetY = (logicalH - UIData.designHeight * self.scale) * 0.5
+    self.screen = "mainmenu"
+    self.selectedTab = "skills"
+    self.selectedSkill = nil
+    self.selectedEquip = nil
+    self.selectedInventory = nil
+    self.equipmentDetailTarget = nil
     self.updateTimer = 0
     self.recycleConfirmTimer = 0
-    self.selectedTab = "skills"
-    self.selectedSkill = Skills.Definitions[1].id
-    self.selectedBranch = 1
-    self.selectedWall = 1
-    self.selectedEquipRole = "captain"
-    self.selectedEquipSlot = 1
-    self.nodeButtons = {}
-    self.nodeLabels = {}
-    self.nodePanels = {}
-    self.branchButtons = {}
+    self.difficultySelected = battle.finalDifficultySelected or 0
+    self.skillNodes = {}
+    self.characterRows = {}
     self.inventoryButtons = {}
-    self.equipSlotButtons = { captain = {}, hero = {} }
-    self.equipSlotLabels = { captain = {}, hero = {} }
     self:Build()
     return self
 end
 
-function AppUI:BuildBattleHUD()
-    self.nightLabel = UI.Label { text = "第 1 晚", width = "100%", height = 34, fontSize = 22, fontWeight = "bold", fontColor = Config.COLORS.text, textAlign = "left" }
-    self.battleGoldLabel = UI.Label { text = "金币 0", width = "100%", height = 28, fontSize = 18, fontColor = Config.COLORS.text, textAlign = "left" }
-    self.battleCrystalLabel = UI.Label { text = "晶石 0", width = "100%", height = 28, fontSize = 18, fontColor = Config.COLORS.text, textAlign = "left" }
-    self.wallLabel = UI.Label { text = "110 / 110", width = "100%", height = 18, fontSize = 13, fontColor = Config.COLORS.text, textAlign = "center" }
-    self.wallBar = UI.ProgressBar { value = 110, max = 110, width = "100%", height = 14, variant = "error" }
-    self.battleHUD = UI.Panel {
-        visible = false, position = "absolute", top = 0, right = 0, bottom = 0, left = 0, pointerEvents = "box-none",
+function AppUI:P(value)
+    return math.floor(value * self.scale + 0.5)
+end
+
+function AppUI:Rect(x, y, w, h)
+    return { position = "absolute", left = self:P(x), top = self:P(y), width = self:P(w), height = self:P(h) }
+end
+
+function AppUI:ImageButton(text, x, y, w, h, image, onClick)
+    local props = self:Rect(x, y, w, h)
+    props.text = text
+    props.fontSize = self:P(23)
+    props.fontWeight = "bold"
+    props.fontColor = WHITE
+    props.backgroundImage = image or BUTTON
+    props.backgroundFit = "stretch"
+    props.backgroundColor = TRANSPARENT
+    props.borderWidth = 0
+    props.padding = 0
+    props.onClick = onClick
+    return UI.Button(props)
+end
+
+function AppUI:GetSkillNode(skillId)
+    for index = 1, #self.skillNodes do
+        if self.skillNodes[index].id == skillId then
+            return self.skillNodes[index]
+        end
+    end
+    return nil
+end
+
+function AppUI:PositionSkillDetail(skillId, locked)
+    if not skillId or not self.skillCanvas or not self.skillDetail then return end
+    local selectedNode = self:GetSkillNode(skillId)
+    if not selectedNode then return end
+
+    local width = self:P(354)
+    local height = self:P(locked and 232 or 260)
+    local canvasTop = self:P(110)
+    local gap = self:P(10)
+    local centerX = selectedNode.x + self.skillCanvas.panX_ + selectedNode.size * 0.5
+    local nodeTop = canvasTop + selectedNode.y + self.skillCanvas.panY_
+    local left = centerX - width * 0.5
+    local top = nodeTop - height - gap
+
+    left = math.max(self:P(8), math.min(self:P(1520) - width - self:P(8), left))
+    if top < canvasTop + self:P(8) then
+        top = nodeTop + selectedNode.size + gap
+    end
+    top = math.max(canvasTop + self:P(8), math.min(self:P(1080) - height - self:P(8), top))
+    self.skillDetail:SetStyle({ left = math.floor(left + 0.5), top = math.floor(top + 0.5), height = height })
+end
+
+function AppUI:BuildMainMenu()
+    local p = function(v) return self:P(v) end
+    self.mainMenuMessage = UI.Label {
+        text = "", position = "absolute", left = p(735), top = p(805), width = p(450), height = p(52),
+        fontSize = p(21), fontColor = WHITE, textAlign = "center", visible = false,
+        backgroundColor = { 12, 8, 17, 225 }, borderColor = BORDER, borderWidth = p(2),
+    }
+    self.mainMenu = UI.Panel {
+        position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080),
+        backgroundImage = "image/nightgate/ui/home_reference_1920x1080.png", backgroundFit = "stretch",
         children = {
-            UI.Panel {
-                position = "absolute", top = 12, left = 12, width = 126, height = 135, padding = 8, gap = 2,
-                backgroundColor = { 13, 12, 18, 155 }, borderColor = { 70, 65, 76, 180 }, borderWidth = 1, pointerEvents = "none",
-                children = {
-                    self.nightLabel, self.battleGoldLabel, self.battleCrystalLabel,
-                    UI.Panel { width = 50, height = 38, backgroundImage = "image/nightgate/ui/hud_icon_inventory.png", backgroundFit = "contain" },
-                },
-            },
-            UI.Button {
-                text = "暂停", variant = "secondary", position = "absolute", top = 12, right = 12, width = 72, height = 40,
-                onClick = function() self.battle:ReturnHome(); self:Refresh(true) end,
-            },
-            UI.Panel {
-                position = "absolute", left = "29%", right = "23%", bottom = 2, height = 38, paddingHorizontal = 5, paddingTop = 2,
-                backgroundColor = { 19, 17, 23, 225 }, borderColor = { 117, 105, 116, 255 }, borderWidth = 2, pointerEvents = "none",
-                children = { self.wallLabel, self.wallBar },
-            },
+            transparentButton { position = "absolute", left = p(810), top = p(466), width = p(300), height = p(69), onClick = function() self:EnterGame() end },
+            transparentButton { position = "absolute", left = p(810), top = p(545), width = p(300), height = p(70), onClick = function() self:EnterGame(true) end },
+            transparentButton { position = "absolute", left = p(810), top = p(626), width = p(300), height = p(69), onClick = function() self:ShowMainMenuMessage("设置功能将在移动端系统设置中生效") end },
+            transparentButton { position = "absolute", left = p(810), top = p(705), width = p(300), height = p(70), onClick = function() self:ShowMainMenuMessage("请使用手机系统返回键退出游戏") end },
+            self.mainMenuMessage,
         },
     }
-    return self.battleHUD
+    return self.mainMenu
 end
 
-function AppUI:CreateNode(definition)
-    local levelLabel = UI.Label { text = "0/" .. tostring(#definition.costs), width = 54, height = 14, fontSize = 9, fontColor = Config.COLORS.text, textAlign = "center" }
-    local button = UI.Button {
-        text = "", width = 48, height = 48, backgroundImage = definition.icon, backgroundFit = "contain",
-        backgroundImageOpacity = 1, borderWidth = 2, borderColor = Config.COLORS.locked,
-        onClick = function() self.selectedSkill = definition.id; self:Refresh(true) end,
+function AppUI:ShowMainMenuMessage(text)
+    self.mainMenuMessage:SetText(text)
+    self.mainMenuMessage:SetVisible(true)
+end
+
+function AppUI:EnterGame(newGame)
+    self.screen = "game"
+    if newGame then self.battle.resultMessage = "新游戏" end
+    self:Refresh(true)
+end
+
+function AppUI:BuildTopBar()
+    local p = function(v) return self:P(v) end
+    self.goldLabel = UI.Label { text = "0", position = "absolute", left = p(816), top = p(25), width = p(125), height = p(42), fontSize = p(27), fontColor = WHITE, textAlign = "left" }
+    self.crystalLabel = UI.Label { text = "0", position = "absolute", left = p(1008), top = p(25), width = p(105), height = p(42), fontSize = p(27), fontColor = WHITE, textAlign = "left" }
+    self.shardLabel = UI.Label { text = "0", position = "absolute", left = p(1193), top = p(25), width = p(105), height = p(42), fontSize = p(27), fontColor = WHITE, textAlign = "left" }
+    self.skillTabButton = self:ImageButton("技能树", 15, 15, 150, 70, BLUE_BUTTON, function() self.selectedTab = "skills"; self:Refresh(true) end)
+    self.equipTabButton = self:ImageButton("装备", 180, 15, 150, 70, BLUE_BUTTON, function() self.selectedTab = "equipment"; self:Refresh(true) end)
+    return UI.Panel {
+        position = "absolute", left = 0, top = 0, width = p(1520), height = p(110),
+        backgroundColor = { 7, 5, 9, 255 },
+        children = {
+            self.skillTabButton, self.equipTabButton,
+            self:ImageButton("", 345, 15, 150, 70, BLUE_BUTTON, function() end),
+            UI.Panel { position = "absolute", left = p(401.5), top = p(31.5), width = p(37), height = p(37), backgroundImage = TOPBAR_UI .. "lock.png", backgroundFit = "contain", backgroundColor = TRANSPARENT },
+            self:ImageButton("转生", 510, 15, 150, 70, BLUE_BUTTON, function() end),
+            UI.Panel { position = "absolute", left = p(775), top = p(27), width = p(36), height = p(36), backgroundImage = "image/nightgate/currency/asset_632cd9da.png", backgroundFit = "contain" }, self.goldLabel,
+            UI.Panel { position = "absolute", left = p(967), top = p(27), width = p(36), height = p(36), backgroundImage = "image/nightgate/currency/asset_90278eb1.png", backgroundFit = "contain" }, self.crystalLabel,
+            UI.Panel { position = "absolute", left = p(1152), top = p(27), width = p(36), height = p(36), backgroundImage = "image/nightgate/currency/asset_b85ca26f.png", backgroundFit = "contain" }, self.shardLabel,
+            self:ImageButton("", 1360, 10, 43, 74, TOPBAR_UI .. "quest.png", function() self.screen = "mainmenu"; self:Refresh(true) end),
+            self:ImageButton("", 1413, 10, 43, 74, TOPBAR_UI .. "options.png", function() self:ShowMainMenuMessage("设置功能将在移动端系统设置中生效") end),
+            self:ImageButton("", 1466, 10, 43, 74, TOPBAR_UI .. "achievement.png", function() end),
+            UI.Panel { position = "absolute", left = 0, top = p(98), width = p(1520), height = p(12), backgroundImage = TOPBAR_UI .. "separator.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT },
+        },
     }
-    local panel = UI.Panel { width = 56, height = 68, alignItems = "center", gap = 2, children = { button, levelLabel } }
-    self.nodeButtons[definition.id] = button
-    self.nodeLabels[definition.id] = levelLabel
-    self.nodePanels[definition.id] = panel
-    return panel
 end
 
-function AppUI:BuildSkillTree()
-    local branchButtons = {}
-    for branch = 1, 4 do
-        local branchIndex = branch
-        local button = UI.Button {
-            text = BRANCH_NAMES[branch], variant = branch == 1 and "primary" or "secondary", flexGrow = 1, height = 32,
-            onClick = function()
-                self.selectedBranch = branchIndex
-                for index = 1, #Skills.Definitions do
-                    if Skills.Definitions[index].branch == branchIndex then
-                        self.selectedSkill = Skills.Definitions[index].id
-                        break
-                    end
-                end
-                self:Refresh(true)
-            end,
-        }
-        self.branchButtons[branch] = button
-        branchButtons[branch] = button
-    end
-    local nodes = {}
+function AppUI:BuildSkillPage()
+    local p = function(v) return self:P(v) end
     for index = 1, #Skills.Definitions do
-        nodes[index] = self:CreateNode(Skills.Definitions[index])
+        local definition = Skills.Definitions[index]
+        local source = UIData.skillPositions[definition.id]
+        if source then
+            self.skillNodes[#self.skillNodes + 1] = {
+                id = definition.id, definition = definition, icon = definition.icon, parents = definition.parents, demoLimit = source[3],
+                x = p(UIData.skillOriginX - UIData.skillNodeSize * 0.5 + source[1] * UIData.skillPrefabScale),
+                y = p(UIData.skillOriginY - UIData.topBarHeight - UIData.skillNodeSize * 0.5 - source[2] * UIData.skillPrefabScale),
+                size = p(UIData.skillNodeSize), state = "locked", level = 0, revealed = #definition.parents == 0,
+            }
+        end
     end
-    self.skillTitle = UI.Label { text = "指针攻击基础攻击", width = "100%", height = 24, fontSize = 16, fontWeight = "bold", fontColor = Config.COLORS.text, textAlign = "center" }
-    self.skillDescription = UI.Label { text = "下一级：指针攻击基础攻击 +3", width = "100%", height = 28, fontSize = 11, fontColor = Config.COLORS.muted, textAlign = "center" }
-    self.skillUpgradeButton = UI.Button {
-        text = "点亮 · 3 金币", variant = "primary", width = 190, height = 34,
-        onClick = function() self.battle:TryUpgrade(self.selectedSkill); self:Refresh(true) end,
+    self.skillCanvas = SkillCanvas {
+        position = "absolute", left = 0, top = p(110), width = p(1520), height = p(970), nodes = self.skillNodes,
+        minPanY = p(-570), maxPanY = 0,
+        onPanChanged = function()
+            if self.selectedSkill and self.skillDetail and self.skillDetail.props.visible then
+                local definition = Skills.GetDefinition(self.selectedSkill)
+                local reason = definition and Skills.GetUnlockReason(self.battle.skillLevels, definition, self.battle.bestNight) or nil
+                local node = self:GetSkillNode(self.selectedSkill)
+                local formalLocked = node and node.demoLimit and node.state == "locked"
+                self:PositionSkillDetail(self.selectedSkill, reason ~= nil or formalLocked)
+            end
+        end,
+        onNodeClick = function(node)
+            if not node.revealed then return end
+            if self.selectedSkill == node.id and self.skillDetail.props.visible then
+                self.battle:TryUpgrade(node.id)
+            else
+                self.selectedSkill = node.id
+                self.skillDetail:SetVisible(true)
+            end
+            self:Refresh(true)
+        end,
+    }
+    self.skillDetailTitle = UI.Label { text = "", pointerEvents = "none", position = "absolute", left = p(8), top = p(8), width = p(338), height = p(43), fontSize = p(20), fontWeight = "bold", fontColor = { 163, 168, 255, 255 }, textAlign = "center" }
+    self.skillDetailDividerTop = UI.Panel { pointerEvents = "none", position = "absolute", left = p(2), top = p(57), width = p(350), height = p(2), backgroundColor = { 77, 70, 82, 255 } }
+    self.skillDetailText = UI.Label { text = "", pointerEvents = "none", position = "absolute", left = p(18), top = p(65), width = p(318), height = p(137), fontSize = p(18), fontColor = { 116, 218, 61, 255 }, textAlign = "center" }
+    self.skillDetailDividerBottom = UI.Panel { pointerEvents = "none", position = "absolute", left = p(2), top = p(210), width = p(350), height = p(2), backgroundColor = { 77, 70, 82, 255 } }
+    self.skillDetailCostIcon = UI.Panel { pointerEvents = "none", position = "absolute", left = p(126), top = p(220), width = p(28), height = p(28), backgroundImage = "image/nightgate/currency/asset_632cd9da.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    self.skillDetailCost = UI.Label { text = "", pointerEvents = "none", position = "absolute", left = p(160), top = p(217), width = p(92), height = p(34), fontSize = p(21), fontColor = WHITE, textAlign = "left" }
+    self.skillDetailHint = UI.Label { text = "", pointerEvents = "none", position = "absolute", left = p(18), top = p(216), width = p(318), height = p(36), fontSize = p(20), fontColor = { 183, 116, 4, 255 }, textAlign = "center" }
+    self.skillDetail = UI.Panel {
+        visible = false, pointerEvents = "none", position = "absolute", left = p(1125), top = p(205), width = p(354), height = p(260),
+        backgroundColor = { 9, 6, 10, 252 }, borderColor = { 77, 70, 82, 255 }, borderWidth = p(2),
+        children = { self.skillDetailTitle, self.skillDetailDividerTop, self.skillDetailText, self.skillDetailDividerBottom, self.skillDetailCostIcon, self.skillDetailCost, self.skillDetailHint },
     }
     self.skillPage = UI.Panel {
-        flexGrow = 1, height = "100%", padding = 8, gap = 5, backgroundColor = { 19, 17, 24, 238 },
+        position = "absolute", left = 0, top = 0, width = p(1520), height = p(1080),
         children = {
-            UI.Panel {
-                height = 34, flexDirection = "row", alignItems = "center", gap = 6,
-                children = { UI.Label { text = "技能树 · 78节点", width = 150, height = 28, fontSize = 18, fontWeight = "bold", fontColor = Config.COLORS.text }, UI.Panel { flexGrow = 1, height = 32, flexDirection = "row", gap = 5, children = branchButtons } },
-            },
-            UI.Panel { flexGrow = 1, flexDirection = "row", flexWrap = "wrap", alignContent = "flex-start", justifyContent = "center", gap = 6, padding = 5, children = nodes },
-            UI.Panel {
-                height = 96, padding = 6, alignItems = "center", gap = 2, backgroundColor = Config.COLORS.panel, borderColor = Config.COLORS.border, borderWidth = 2,
-                children = { self.skillTitle, self.skillDescription, self.skillUpgradeButton },
-            },
+            self.skillCanvas, self.skillDetail,
+            self:ImageButton("", 1450, 132, 60, 60, TOPBAR_UI .. "skill_tip.png", function() end),
         },
     }
     return self.skillPage
 end
 
-function AppUI:CreateEquipSlot(role, slot)
-    local roleName = role
-    local slotIndex = slot
-    local label = UI.Label { text = SLOT_NAMES[role][slot], width = 60, height = 16, fontSize = 10, fontColor = Config.COLORS.muted, textAlign = "center" }
-    local button = UI.Button {
-        text = SLOT_NAMES[role][slot], variant = "secondary", width = 52, height = 52, backgroundFit = "contain", backgroundImageOpacity = 0,
-        onClick = function() self.selectedEquipRole = roleName; self.selectedEquipSlot = slotIndex; self:Refresh(true) end,
+function AppUI:CreateEquipmentSlot(rowIndex, slotIndex, x, y)
+    local p = function(v) return self:P(v) end
+    local row = UIData.characterRows[rowIndex]
+    local icon = UI.Panel { position = "absolute", left = p(18), top = p(18), width = p(60), height = p(60), backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    local border = UI.Panel { position = "absolute", left = 0, top = 0, width = p(95), height = p(95), backgroundImage = EQUIPMENT_CELL_BORDER, backgroundFit = "stretch", backgroundColor = TRANSPARENT }
+    local newLabel = UI.Label { text = "new", visible = false, position = "absolute", right = p(1), top = p(2), width = p(50), height = p(20), fontSize = p(14), fontColor = { 255, 100, 34, 255 }, fontWeight = "bold", textAlign = "center" }
+    local levelLabel = UI.Label { text = "", position = "absolute", left = p(8), bottom = p(4), width = p(80), height = p(18), fontSize = p(13), fontColor = { 238, 163, 56, 255 }, textAlign = "center" }
+    local lockIcon = UI.Panel { visible = false, position = "absolute", right = p(7), top = p(8), width = p(18), height = p(18), backgroundImage = EQUIPMENT_UI .. "equipment_lock.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    local button = transparentButton {
+        position = "absolute", left = 0, top = 0, width = p(95), height = p(95),
+        onClick = function() self.selectedEquip = { wall = row.wall, role = row.role, slot = slotIndex }; self.selectedInventory = nil; self:Refresh(true) end,
+        onDoubleTap = function() self:OpenEquipmentDetail({ kind = "equipped", wall = row.wall, role = row.role, slot = slotIndex }) end,
+        onLongPress = function() self:OpenEquipmentDetail({ kind = "equipped", wall = row.wall, role = row.role, slot = slotIndex }) end,
     }
-    self.equipSlotButtons[role][slot] = button
-    self.equipSlotLabels[role][slot] = label
-    return UI.Panel { width = 64, height = 72, alignItems = "center", gap = 2, children = { button, label } }
+    local root = UI.Panel {
+        position = "absolute", left = p(x), top = p(y), width = p(95), height = p(95),
+        backgroundImage = EQUIPMENT_ADD_BG, backgroundFit = "stretch", backgroundColor = TRANSPARENT,
+        children = { border, icon, lockIcon, newLabel, levelLabel, button },
+    }
+    self.characterRows[rowIndex].slots[slotIndex] = {
+        root = root, border = border, icon = icon, lockIcon = lockIcon,
+        newLabel = newLabel, levelLabel = levelLabel, button = button,
+    }
+    return root
 end
 
-function AppUI:BuildEquipment()
-    local wallTabs = {}
-    self.wallTabButtons = {}
-    for index = 1, #Config.SIDES do
-        local wallIndex = index
-        local button = UI.Button {
-            text = Config.SIDES[index].name, variant = index == 1 and "primary" or "secondary", flexGrow = 1, height = 32,
-            onClick = function() self.selectedWall = wallIndex; self:Refresh(true) end,
-        }
-        self.wallTabButtons[index] = button
-        wallTabs[index] = button
+function AppUI:BuildCharacterRow(index)
+    local p = function(v) return self:P(v) end
+    local data = UIData.characterRows[index]
+    self.characterRows[index] = { data = data, slots = {} }
+    local portraitProps = {
+        position = "absolute", left = p(42), top = p(33), width = p(70), height = p(70),
+        backgroundImage = data.icon, backgroundFit = "contain", backgroundColor = TRANSPARENT,
+        borderColor = TRANSPARENT, borderWidth = 0, text = "",
+    }
+    local portrait
+    if data.role == "hero" then
+        portraitProps.onClick = function() self.battle:CycleHero(data.wall); self:Refresh(true) end
+    else
+        portraitProps.onClick = function() self.battle:CycleArcher(data.wall); self:Refresh(true) end
     end
-
-    self.equipmentShardsLabel = UI.Label { text = "装备碎片 0", width = 135, height = 24, fontSize = 13, fontColor = Config.COLORS.crystal, textAlign = "right" }
-    self.equipmentDetailLabel = UI.Label { text = "空装备槽", flexGrow = 1, height = 28, fontSize = 11, fontColor = Config.COLORS.muted, textAlign = "left" }
-    self.inventoryTitleLabel = UI.Label { text = "背包 0/20 · 点击自动装配到对应槽位", flexGrow = 1, height = 20, fontSize = 12, fontWeight = "bold", fontColor = Config.COLORS.text }
-
-    local bagButtons = {}
-    for index = 1, Config.EQUIPMENT_CAPACITY do
-        local inventoryIndex = index
-        local button = UI.Button {
-            text = "+", width = 44, height = 44, variant = "secondary", backgroundFit = "contain", backgroundImageOpacity = 0,
-            onClick = function()
-                local item = Equipment.GetItem(self.battle.inventory[inventoryIndex])
-                if item then
-                    self.selectedEquipRole = item.role
-                    self.selectedEquipSlot = item.slot
-                    self.battle:EquipInventoryItem(inventoryIndex, self.selectedWall)
-                end
-                self:Refresh(true)
-            end,
-        }
-        self.inventoryButtons[index] = button
-        bagButtons[index] = button
-    end
-
-    self.recycleButton = UI.Button {
-        text = "批量分解", variant = "danger", flexGrow = 1, height = 32,
-        onClick = function()
-            if self.recycleConfirmTimer > 0 then
-                self.battle:RecycleInventory()
-                self.recycleConfirmTimer = 0
-            else
-                local count, shards = Equipment.GetRecyclePreview(self.battle)
-                if count > 0 then
-                    self.recycleConfirmTimer = 3
-                    self.battle.message = "再次点击确认：分解 " .. tostring(count) .. " 件，获得 " .. tostring(shards) .. " 碎片"
-                    self.battle.messageTimer = 3
-                end
-            end
-            self:Refresh(true)
-        end,
-    }
-    self.sortButton = UI.Button { text = "排序", variant = "secondary", flexGrow = 1, height = 32, onClick = function() self.battle:SortInventory(); self:Refresh(true) end }
-    self.mergeButton = UI.Button { text = "一键合成", variant = "primary", flexGrow = 1, height = 32, onClick = function() self.battle:QuickMergeEquipment(); self:Refresh(true) end }
-    self.unequipButton = UI.Button {
-        text = "卸下所选", variant = "secondary", width = 118, height = 32,
-        onClick = function() self.battle:UnequipItem(self.selectedWall, self.selectedEquipRole, self.selectedEquipSlot); self:Refresh(true) end,
-    }
-    self.strengthenButton = UI.Button {
-        text = "强化 · 1", variant = "primary", width = 118, height = 32,
-        onClick = function() self.battle:StrengthenEquipment(self.selectedWall, self.selectedEquipRole, self.selectedEquipSlot); self:Refresh(true) end,
-    }
-
-    self.equipmentPage = UI.Panel {
-        visible = false, flexGrow = 1, height = "100%", padding = 7, gap = 5, backgroundColor = { 19, 17, 24, 238 },
+    portrait = UI.Button(portraitProps)
+    self.characterRows[index].portrait = portrait
+    local direction = UI.Panel { position = "absolute", left = p(4), top = p(8), width = p(31), height = p(23), backgroundImage = DIRECTION_IMAGES[data.wall], backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    local tip = UI.Panel { position = "absolute", left = p(97), top = p(18), width = p(30), height = p(30), backgroundImage = EQUIPMENT_UI .. "character_tip.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    local change = UI.Panel { position = "absolute", left = p(100), top = p(74), width = p(24), height = p(21), backgroundImage = EQUIPMENT_UI .. "character_change.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    local roleLock = UI.Panel { visible = false, pointerEvents = "none", position = "absolute", left = p(50), top = p(40), width = p(54), height = p(54), backgroundImage = ROLE_LOCK, backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    local lockLabel = UI.Label { text = "未解锁", pointerEvents = "none", position = "absolute", left = p(8), top = p(94), width = p(128), height = p(20), fontSize = p(12), fontColor = { 215, 94, 88, 255 }, textAlign = "center" }
+    self.characterRows[index].tip = tip
+    self.characterRows[index].change = change
+    self.characterRows[index].roleLock = roleLock
+    self.characterRows[index].lockLabel = lockLabel
+    return UI.Panel {
+        position = "absolute", left = 0, top = p((index - 1) * 120), width = p(350), height = p(120),
+        backgroundImage = EQUIPMENT_UI .. "character_row_bg.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT,
         children = {
-            UI.Panel { height = 34, flexDirection = "row", gap = 5, children = wallTabs },
+            direction, portrait, tip, change,
+            self:CreateEquipmentSlot(index, 1, 135, 13), self:CreateEquipmentSlot(index, 2, 240, 13),
+            roleLock, lockLabel,
+        },
+    }
+end
+
+function AppUI:BuildInventory()
+    local p = function(v) return self:P(v) end
+    local children = {}
+    for index = 1, Config.EQUIPMENT_CAPACITY do
+        local slot = index
+        local col = (index - 1) % 12
+        local row = math.floor((index - 1) / 12)
+        local icon = UI.Panel { position = "absolute", left = p(17), top = p(17), width = p(52), height = p(52), backgroundFit = "contain", backgroundColor = TRANSPARENT }
+        local border = UI.Panel { position = "absolute", left = 0, top = 0, width = p(86), height = p(86), backgroundImage = EQUIPMENT_CELL_BORDER, backgroundFit = "stretch", backgroundColor = TRANSPARENT }
+        local newLabel = UI.Label { text = "new", visible = false, position = "absolute", right = p(1), top = p(1), width = p(43), height = p(18), fontSize = p(13), fontColor = { 255, 100, 34, 255 }, fontWeight = "bold", textAlign = "center" }
+        local levelLabel = UI.Label { text = "", position = "absolute", left = p(7), bottom = p(3), width = p(72), height = p(16), fontSize = p(12), fontColor = { 238, 163, 56, 255 }, textAlign = "center" }
+        local lockIcon = UI.Panel { visible = false, position = "absolute", right = p(6), top = p(7), width = p(16), height = p(16), backgroundImage = EQUIPMENT_UI .. "equipment_lock.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
+        local button = transparentButton {
+            position = "absolute", left = 0, top = 0, width = p(86), height = p(86),
+            onClick = function()
+                if self.battle.inventory[slot] then
+                    if self.selectedInventory == slot then
+                        local item = Equipment.GetItem(self.battle.inventory[slot])
+                        if item then
+                            local wall = self.selectedEquip and self.selectedEquip.wall or 1
+                            self.battle:EquipInventoryItem(slot, wall)
+                        end
+                        self.selectedInventory = nil
+                    else
+                        self.selectedInventory = slot
+                    end
+                    self:Refresh(true)
+                end
+            end,
+            onDoubleTap = function() self:OpenEquipmentDetail({ kind = "inventory", index = slot }) end,
+            onLongPress = function() self:OpenEquipmentDetail({ kind = "inventory", index = slot }) end,
+        }
+        local root = UI.Panel {
+            visible = false, position = "absolute", left = p(28 + col * 94), top = p(23 + row * 95), width = p(86), height = p(86),
+            backgroundImage = EQUIPMENT_CELL_BG, backgroundFit = "stretch", backgroundColor = TRANSPARENT,
+            children = { border, icon, lockIcon, newLabel, levelLabel, button },
+        }
+        self.inventoryButtons[index] = {
+            root = root, border = border, icon = icon, lockIcon = lockIcon,
+            newLabel = newLabel, levelLabel = levelLabel, button = button,
+        }
+        children[#children + 1] = root
+    end
+    self.inventoryCount = UI.Label { text = "", visible = false, position = "absolute", right = p(22), top = p(5), width = p(150), height = p(28), fontSize = p(17), fontColor = MUTED, textAlign = "right" }
+    children[#children + 1] = self.inventoryCount
+    return UI.Panel { position = "absolute", left = p(350), top = p(120), width = p(1170), height = p(862), backgroundColor = { 12, 8, 16, 255 }, children = children }
+end
+
+function AppUI:BuildEquipmentTooltip()
+    local p = function(v) return self:P(v) end
+    self.tooltipIcon = UI.Panel { position = "absolute", left = p(18), top = p(18), width = p(60), height = p(60), backgroundFit = "contain" }
+    self.tooltipName = UI.Label { text = "", position = "absolute", left = p(92), top = p(18), width = p(270), height = p(31), fontSize = p(20), fontWeight = "bold", fontColor = WHITE }
+    self.tooltipQuality = UI.Label { text = "", position = "absolute", left = p(92), top = p(50), width = p(270), height = p(26), fontSize = p(15), fontColor = MUTED }
+    self.tooltipEffects = UI.Label { text = "", position = "absolute", left = p(18), top = p(92), width = p(360), height = p(110), fontSize = p(16), fontColor = { 105, 165, 255, 255 }, textAlign = "left" }
+    self.tooltipRecycleIcon = UI.Panel { position = "absolute", left = p(332), top = p(201), width = p(30), height = p(30), backgroundImage = "image/nightgate/currency/asset_b85ca26f.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    self.tooltipRecycleValue = UI.Label { text = "", position = "absolute", left = p(362), top = p(201), width = p(30), height = p(30), fontSize = p(18), fontColor = WHITE, textAlign = "left" }
+    self.tooltipHint = UI.Label { text = "长按打开详情", position = "absolute", left = p(15), bottom = p(12), width = p(370), height = p(24), fontSize = p(16), fontColor = WHITE, textAlign = "center" }
+    self.equipmentTooltip = UI.Panel {
+        visible = false, position = "absolute", left = p(267), top = p(241), width = p(400), height = p(286),
+        backgroundColor = { 16, 10, 20, 252 }, borderColor = { 94, 70, 96, 255 }, borderWidth = p(2),
+        children = { self.tooltipIcon, self.tooltipName, self.tooltipQuality, self.tooltipEffects, self.tooltipRecycleIcon, self.tooltipRecycleValue, self.tooltipHint },
+    }
+    return self.equipmentTooltip
+end
+
+function AppUI:GetEquipmentDetailInstance()
+    local target = self.equipmentDetailTarget
+    if not target then return nil end
+    if target.kind == "inventory" then
+        return self.battle.inventory[target.index]
+    end
+    if target.kind == "equipped" then
+        return Equipment.GetEquipped(self.battle, target.wall, target.role, target.slot)
+    end
+    return nil
+end
+
+function AppUI:OpenEquipmentDetail(target)
+    self.equipmentDetailTarget = target
+    local instance = self:GetEquipmentDetailInstance()
+    if not instance then
+        self.equipmentDetailTarget = nil
+        return
+    end
+    if instance.new then
+        instance.new = false
+        self.battle.dirtySave = true
+    end
+    self.equipmentDetailModal:SetVisible(true)
+    self:Refresh(true)
+end
+
+function AppUI:CloseEquipmentDetail()
+    self.equipmentDetailTarget = nil
+    self.equipmentDetailModal:SetVisible(false)
+end
+
+function AppUI:BuildEquipmentDetailModal()
+    local p = function(v) return self:P(v) end
+    self.detailIcon = UI.Panel { position = "absolute", left = p(69), top = p(77), width = p(60), height = p(60), backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    self.detailCellBorder = UI.Panel { position = "absolute", left = p(49), top = p(57), width = p(100), height = p(100), backgroundImage = EQUIPMENT_CELL_BORDER, backgroundFit = "stretch", backgroundColor = TRANSPARENT }
+    self.detailCellLock = UI.Panel { visible = false, position = "absolute", left = p(122), top = p(68), width = p(18), height = p(18), backgroundImage = EQUIPMENT_UI .. "equipment_lock.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    self.detailCellEquipped = UI.Panel { visible = false, position = "absolute", left = p(123), top = p(88), width = p(15), height = p(15), backgroundImage = EQUIPMENT_UI .. "equipment_equipped.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    self.detailCellLevel = UI.Label { text = "", position = "absolute", left = p(59), top = p(129), width = p(80), height = p(18), fontSize = p(14), fontColor = { 238, 163, 56, 255 }, textAlign = "center" }
+    self.detailName = UI.Label { text = "", position = "absolute", left = p(160), top = p(59), width = p(200), height = p(40), fontSize = p(23), fontWeight = "bold", fontColor = WHITE }
+    self.detailQuality = UI.Label { text = "", position = "absolute", left = p(160), top = p(99), width = p(200), height = p(40), fontSize = p(18), fontColor = MUTED }
+    self.detailLockButton = self:ImageButton("锁定", 455, 112, 120, 45, EQUIPMENT_DETAIL_LOCK, function()
+        local instance = self:GetEquipmentDetailInstance()
+        if not instance then return end
+        instance.locked = not instance.locked
+        self.battle.dirtySave = true
+        self:Refresh(true)
+    end)
+    self.detailEffects = UI.Label {
+        text = "", position = "absolute", left = p(39), top = p(177), width = p(540), height = p(464),
+        padding = p(10), fontSize = p(20), fontColor = { 105, 165, 255, 255 }, textAlign = "left",
+    }
+    self.detailPrimaryButton = self:ImageButton("强化", 84, 666, 200, 70, EQUIPMENT_DETAIL_BUTTON, function()
+        local target = self.equipmentDetailTarget
+        if not target or target.kind ~= "equipped" then return end
+        self.battle:StrengthenEquipment(target.wall, target.role, target.slot)
+        self:Refresh(true)
+    end)
+    self.detailSecondaryButton = self:ImageButton("卸下", 334, 666, 200, 70, EQUIPMENT_DETAIL_BUTTON, function()
+        local target = self.equipmentDetailTarget
+        if not target or target.kind ~= "equipped" then return end
+        local ok = self.battle:UnequipItem(target.wall, target.role, target.slot)
+        if ok then self:CloseEquipmentDetail() end
+        self:Refresh(true)
+    end)
+    self.detailFuncButton = self:ImageButton("装配", 209, 666, 200, 70, EQUIPMENT_DETAIL_ACTION, function()
+        local target = self.equipmentDetailTarget
+        if not target or target.kind ~= "inventory" then return end
+        local instance = self:GetEquipmentDetailInstance()
+        local item = Equipment.GetItem(instance)
+        local wall = self.selectedEquip and self.selectedEquip.wall or 1
+        local ok = self.battle:EquipInventoryItem(target.index, wall)
+        if ok and item then
+            self.equipmentDetailTarget = { kind = "equipped", wall = wall, role = item.role, slot = item.slot }
+        end
+        self:Refresh(true)
+    end)
+    self.equipmentDetailModal = UI.Panel {
+        visible = false, position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080), backgroundColor = { 0, 0, 0, 170 },
+        children = {
+            transparentButton { position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080), onClick = function() self:CloseEquipmentDetail() end },
             UI.Panel {
-                height = 108, flexDirection = "row", gap = 7,
+                position = "absolute", left = p(654), top = p(163), width = p(618), height = p(800),
+                backgroundImage = EQUIPMENT_DETAIL_WINDOW, backgroundFit = "stretch", backgroundColor = TRANSPARENT,
                 children = {
-                    UI.Panel {
-                        flexGrow = 1, padding = 6, alignItems = "center", backgroundColor = Config.COLORS.panel, borderColor = Config.COLORS.border, borderWidth = 2,
-                        children = { UI.Label { text = "弓箭手队长", width = "100%", height = 23, fontSize = 15, fontWeight = "bold", fontColor = Config.COLORS.text, textAlign = "center" }, UI.Panel { flexGrow = 1, flexDirection = "row", justifyContent = "center", gap = 12, children = { self:CreateEquipSlot("captain", 1), self:CreateEquipSlot("captain", 2) } } },
-                    },
-                    UI.Panel {
-                        flexGrow = 1, padding = 6, alignItems = "center", backgroundColor = Config.COLORS.panel, borderColor = Config.COLORS.border, borderWidth = 2,
-                        children = { UI.Label { text = "英雄", width = "100%", height = 23, fontSize = 15, fontWeight = "bold", fontColor = Config.COLORS.text, textAlign = "center" }, UI.Panel { flexGrow = 1, flexDirection = "row", justifyContent = "center", gap = 12, children = { self:CreateEquipSlot("hero", 1), self:CreateEquipSlot("hero", 2) } } },
-                    },
+                    UI.Panel { position = "absolute", left = p(49), top = p(57), width = p(100), height = p(100), backgroundImage = EQUIPMENT_CELL_BG, backgroundFit = "stretch", backgroundColor = TRANSPARENT },
+                    self.detailCellBorder, self.detailIcon, self.detailCellLock, self.detailCellEquipped, self.detailCellLevel,
+                    self.detailName, self.detailQuality, self.detailLockButton, self.detailEffects,
+                    self.detailPrimaryButton, self.detailSecondaryButton, self.detailFuncButton,
+                    self:ImageButton("", 558, 0, 60, 60, EQUIPMENT_DETAIL_CLOSE, function() self:CloseEquipmentDetail() end),
                 },
             },
-            UI.Panel { height = 30, flexDirection = "row", alignItems = "center", gap = 6, children = { self.equipmentDetailLabel, self.equipmentShardsLabel, self.unequipButton, self.strengthenButton } },
-            UI.Panel { height = 22, flexDirection = "row", children = { self.inventoryTitleLabel } },
-            UI.Panel { flexGrow = 1, flexDirection = "row", flexWrap = "wrap", alignContent = "flex-start", justifyContent = "center", gap = 6, padding = 6, backgroundColor = { 29, 26, 33, 245 }, borderColor = Config.COLORS.border, borderWidth = 2, children = bagButtons },
-            UI.Panel { height = 34, flexDirection = "row", gap = 7, children = { self.recycleButton, self.sortButton, self.mergeButton } },
+        },
+    }
+    return self.equipmentDetailModal
+end
+
+function AppUI:BuildEquipmentPage()
+    local p = function(v) return self:P(v) end
+    local rows = {}
+    for index = 1, #UIData.characterRows do rows[index] = self:BuildCharacterRow(index) end
+    self.recycleButton = self:ImageButton("批量分解", 368, 982, 147, 67, VIOLET_BUTTON, function()
+        if self.recycleConfirmTimer > 0 then self.battle:RecycleInventory(); self.recycleConfirmTimer = 0 else self.recycleConfirmTimer = 3 end
+        self:Refresh(true)
+    end)
+    self.sortButton = self:ImageButton("排序", 532, 982, 147, 67, GRAY_BUTTON, function() self.battle:SortInventory(); self:Refresh(true) end)
+    self.mergeButton = self:ImageButton("一键合成", 697, 982, 147, 67, ORANGE_BUTTON, function() self.battle:QuickMergeEquipment(); self:Refresh(true) end)
+    self.equipmentPage = UI.Panel {
+        visible = false, position = "absolute", left = 0, top = 0, width = p(1520), height = p(1080), backgroundColor = DARK,
+        children = {
+            UI.Panel { position = "absolute", left = 0, top = p(120), width = p(350), height = p(960), backgroundColor = PANEL, children = rows },
+            self:BuildInventory(), self.recycleButton, self.sortButton, self.mergeButton, self:BuildEquipmentTooltip(),
         },
     }
     return self.equipmentPage
 end
 
-function AppUI:BuildQuickPanel()
-    self.quickDamageButton = UI.Button { text = "所有伤害\n0% → 5% · 1", variant = "secondary", width = "100%", height = 62, onClick = function() self.battle:TryQuickUpgrade("damage"); self:Refresh(true) end }
-    self.quickWallButton = UI.Button { text = "城墙血量加成\n0% → 10% · 3", variant = "secondary", width = "100%", height = 62, onClick = function() self.battle:TryQuickUpgrade("wall"); self:Refresh(true) end }
-    self.runNightLabel = UI.Label { text = "第 1 晚", width = "100%", height = 30, fontSize = 19, fontWeight = "bold", fontColor = Config.COLORS.text, textAlign = "center" }
-    self.startButton = UI.Button {
-        text = "新轮次", variant = "primary", width = "100%", height = 54,
-        onClick = function() self.battle:StartNight(); self:Refresh(true) end,
-    }
+function AppUI:BuildQuickUpgradeCard(key, y, title, icon, onClick)
+    local p = function(v) return self:P(v) end
+    local valueLabel = UI.Label { text = "", position = "absolute", left = p(61), top = p(44), width = p(182), height = p(30), fontSize = p(22), fontColor = WHITE }
+    local costLabel = UI.Label { text = "", position = "absolute", left = p(285), top = p(27), width = p(66), height = p(40), fontSize = p(24), fontColor = { 126, 223, 75, 255 }, textAlign = "left" }
+    local button = transparentButton { position = "absolute", left = 0, top = 0, width = p(360), height = p(90), onClick = onClick }
+    self["quick" .. key .. "ValueLabel"] = valueLabel
+    self["quick" .. key .. "CostLabel"] = costLabel
+    self["quick" .. key .. "Button"] = button
     return UI.Panel {
-        width = 215, height = "100%", padding = 9, gap = 8, backgroundColor = { 31, 29, 34, 252 }, borderColor = Config.COLORS.border, borderLeftWidth = 2,
+        position = "absolute", left = p(20), top = p(y), width = p(360), height = p(90),
+        backgroundImage = "image/nightgate/ui/quickpanel/cell_bg.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT,
         children = {
-            UI.Label { text = "快速强化", width = "100%", height = 28, fontSize = 18, fontWeight = "bold", fontColor = Config.COLORS.text, textAlign = "center" },
-            self.quickDamageButton, self.quickWallButton, UI.Panel { flexGrow = 1 },
-            UI.Panel { width = "100%", height = 100, backgroundImage = "image/nightgate/environment/summon_gate.png", backgroundFit = "contain" },
+            UI.Panel { position = "absolute", left = p(8), top = p(20), width = p(50), height = p(50), backgroundImage = icon, backgroundFit = "contain", backgroundColor = TRANSPARENT },
+            UI.Label { text = title, position = "absolute", left = p(61), top = p(11), width = p(182), height = p(30), fontSize = p(23), fontColor = WHITE },
+            valueLabel,
+            UI.Panel { position = "absolute", left = p(247), top = p(5), width = p(5), height = p(80), backgroundImage = "image/nightgate/ui/separator.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT },
+            UI.Panel { position = "absolute", left = p(255), top = p(30), width = p(30), height = p(30), backgroundImage = "image/nightgate/currency/asset_90278eb1.png", backgroundFit = "contain", backgroundColor = TRANSPARENT },
+            costLabel, button,
+        },
+    }
+end
+
+function AppUI:BuildQuickPanel()
+    local p = function(v) return self:P(v) end
+    local damageCard = self:BuildQuickUpgradeCard("Damage", 10, "所有伤害", "image/nightgate/skill_tree/asset_e795ba52.png", function() self.battle:TryQuickUpgrade("damage"); self:Refresh(true) end)
+    local wallCard = self:BuildQuickUpgradeCard("Wall", 105, "城墙血量加成", "image/nightgate/skill_tree/asset_63a6ecc0.png", function() self.battle:TryQuickUpgrade("wall"); self:Refresh(true) end)
+    self.runNightLabel = UI.Label { text = "最终之夜 难度1", position = "absolute", left = p(25), top = p(858), width = p(350), height = p(58), fontSize = p(28), fontWeight = "bold", fontColor = WHITE, textAlign = "center" }
+    self.startButton = self:ImageButton("新轮次", 77, 981, 245, 67, ORANGE_BUTTON, function()
+        if self.battle:IsFinalNightUnlocked() then
+            self.difficultySelected = self.battle.finalDifficultySelected or 0
+            self.difficultyModal:SetVisible(true)
+            self:RefreshDifficultyModal()
+        else
+            self.battle:StartNight()
+            self:Refresh(true)
+        end
+    end)
+    return UI.Panel {
+        position = "absolute", left = p(1520), top = 0, width = p(400), height = p(1080),
+        backgroundColor = { 24, 20, 26, 255 }, backgroundImage = "image/nightgate/ui/frame_square_256.png", backgroundFit = "stretch", borderWidth = 0,
+        children = {
+            damageCard, wallCard,
+            UI.Panel { position = "absolute", left = p(10), top = p(704), width = p(380), height = p(4), backgroundImage = "image/nightgate/ui/separator.png", backgroundFit = "stretch" },
+            UI.Panel { position = "absolute", left = p(133), top = p(735), width = p(134), height = p(118), backgroundImage = "image/nightgate/environment/summon_gate.png", backgroundFit = "contain" },
             self.runNightLabel, self.startButton,
         },
     }
 end
 
-function AppUI:Build()
-    self.homeGoldLabel = UI.Label { text = "金币 3", width = 108, height = 36, fontSize = 15, fontColor = Config.COLORS.text, textAlign = "center" }
-    self.homeCrystalLabel = UI.Label { text = "晶石 0", width = 108, height = 36, fontSize = 15, fontColor = Config.COLORS.text, textAlign = "center" }
-    local skillPage = self:BuildSkillTree()
-    local equipmentPage = self:BuildEquipment()
-    local quickPanel = self:BuildQuickPanel()
-    self.resultLabel = UI.Label { text = "", flexGrow = 1, height = 36, fontSize = 13, fontColor = Config.COLORS.gold, textAlign = "center" }
-    self.skillTabButton = UI.Button { text = "技能树", variant = "primary", width = 120, height = 40, onClick = function() self.selectedTab = "skills"; self:Refresh(true) end }
-    self.equipTabButton = UI.Button { text = "装备", variant = "secondary", width = 120, height = 40, onClick = function() self.selectedTab = "equipment"; self:Refresh(true) end }
-    self.homeOverlay = UI.Panel {
-        position = "absolute", top = 0, right = 0, bottom = 0, left = 0, backgroundColor = { 11, 10, 15, 248 },
+function AppUI:BuildDifficultyModal()
+    local p = function(v) return self:P(v) end
+    self.difficultyNightLabel = UI.Label { text = "难度 1", position = "absolute", left = p(168), top = p(60), width = p(264), height = p(63), fontSize = p(31), fontWeight = "bold", fontColor = WHITE, textAlign = "center", backgroundImage = "image/nightgate/ui/special_button.png", backgroundFit = "stretch" }
+    self.difficultyModifiersLabel = UI.Label { text = "", position = "absolute", left = p(32), top = p(147), width = p(536), height = p(410), fontSize = p(24), fontColor = { 242, 139, 51, 255 }, textAlign = "left", backgroundImage = "image/nightgate/ui/skill_paper.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT, padding = p(18) }
+    self.difficultyStatusLabel = UI.Label { text = "已解锁", position = "absolute", left = p(150), top = p(577), width = p(300), height = p(60), fontSize = p(24), fontColor = MUTED, textAlign = "center", backgroundImage = BUTTON, backgroundFit = "stretch" }
+    self.difficultyCostIcon = UI.Panel { visible = false, position = "absolute", left = p(203), top = p(592), width = p(30), height = p(30), backgroundImage = "image/nightgate/currency/asset_632cd9da.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    self.difficultyPrevButton = self:ImageButton("", 113, 67, 50, 50, "image/nightgate/ui/difficulty/previous.png", function() self.difficultySelected = math.max(0, self.difficultySelected - 1); self:RefreshDifficultyModal() end)
+    self.difficultyNextButton = self:ImageButton("", 433, 67, 50, 50, "image/nightgate/ui/difficulty/next.png", function() self.difficultySelected = math.min(Config.MAX_FINAL_DIFFICULTY, self.difficultySelected + 1); self:RefreshDifficultyModal() end)
+    self.difficultyEnterButton = self:ImageButton("进入", 175, 649, 250, 70, ORANGE_BUTTON, function()
+        if self.difficultySelected > self.battle.finalDifficultyUnlocked then
+            local ok, message = self.battle:UnlockFinalDifficulty(self.difficultySelected)
+            self.battle.message = message
+            self.battle.messageTimer = 1.8
+            if ok then self:Refresh(true) else self:RefreshDifficultyModal() end
+            return
+        end
+        self.difficultyModal:SetVisible(false)
+        self.battle:StartFinalNight(self.difficultySelected)
+        self:Refresh(true)
+    end)
+    self.difficultyModal = UI.Panel {
+        visible = false, position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080), backgroundColor = { 0, 0, 0, 170 },
         children = {
             UI.Panel {
-                height = 56, flexDirection = "row", alignItems = "center", gap = 6, paddingHorizontal = 8, backgroundColor = { 18, 17, 22, 255 }, borderBottomColor = Config.COLORS.border, borderBottomWidth = 2,
-                children = { self.skillTabButton, self.equipTabButton, UI.Button { text = "🔒", variant = "secondary", width = 58, height = 40, disabled = true }, UI.Button { text = "🔒", variant = "secondary", width = 58, height = 40, disabled = true }, self.resultLabel, self.homeGoldLabel, self.homeCrystalLabel },
+                position = "absolute", left = p(660), top = p(165), width = p(600), height = p(750), backgroundColor = TRANSPARENT, backgroundImage = "image/nightgate/ui/frame_square_256.png", backgroundFit = "stretch", borderWidth = 0,
+                children = {
+                    UI.Panel { position = "absolute", left = p(175), top = p(-37), width = p(250), height = p(70), backgroundImage = "image/nightgate/ui/title_frame_m.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT },
+                    UI.Label { text = "难度选择", position = "absolute", left = p(210), top = p(-17), width = p(180), height = p(41), fontSize = p(30), fontWeight = "bold", fontColor = WHITE, textAlign = "center" },
+                    self.difficultyNightLabel, self.difficultyPrevButton, self.difficultyNextButton,
+                    self.difficultyModifiersLabel, self.difficultyStatusLabel, self.difficultyCostIcon, self.difficultyEnterButton,
+                    self:ImageButton("", 540, 0, 60, 60, EQUIPMENT_DETAIL_CLOSE, function() self.difficultyModal:SetVisible(false) end),
+                },
             },
-            UI.Panel { position = "absolute", top = 56, right = 0, bottom = 0, left = 0, flexDirection = "row", children = { UI.Panel { flexGrow = 1, height = "100%", children = { skillPage, equipmentPage } }, quickPanel } },
         },
     }
-    self.root = UI.SafeAreaView { width = "100%", height = "100%", nativeMenuInset = true, pointerEvents = "box-none", children = { self:BuildBattleHUD(), self.homeOverlay } }
+    return self.difficultyModal
+end
+
+function AppUI:BuildBattleHUD()
+    local p = function(v) return self:P(v) end
+    self.nightLabel = UI.Label { text = "最终之夜 难度1", position = "absolute", left = p(37), top = p(24), width = p(420), height = p(54), fontSize = p(39), fontWeight = "bold", fontColor = WHITE }
+    self.battleGoldLabel = UI.Label { text = "0", position = "absolute", left = p(68), top = p(98), width = p(155), height = p(42), fontSize = p(30), fontColor = WHITE }
+    self.battleCrystalLabel = UI.Label { text = "0", position = "absolute", left = p(68), top = p(157), width = p(155), height = p(42), fontSize = p(30), fontColor = WHITE }
+    self.wallBarFill = UI.Panel { position = "absolute", left = p(5), top = p(3), width = p(790), height = p(30), backgroundImage = "image/nightgate/ui/hp_red.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT }
+    self.wallLabel = UI.Label { text = "1 / 1", position = "absolute", left = 0, top = 0, width = p(800), height = p(36), fontSize = p(22), fontWeight = "bold", fontColor = WHITE, textAlign = "center" }
+    self.wallBar = UI.Panel {
+        position = "absolute", left = p(560), top = p(1044), width = p(800), height = p(36), backgroundColor = TRANSPARENT,
+        children = {
+            self.wallBarFill,
+            UI.Panel { position = "absolute", left = 0, top = 0, width = p(800), height = p(36), backgroundImage = "image/nightgate/ui/hp_frame.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT },
+            self.wallLabel,
+        },
+    }
+    self.battleHUD = UI.Panel {
+        visible = false, position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080), pointerEvents = "box-none",
+        children = {
+            self.nightLabel,
+            UI.Panel { position = "absolute", left = p(29), top = p(100), width = p(37), height = p(37), backgroundImage = "image/nightgate/currency/asset_632cd9da.png", backgroundFit = "contain" }, self.battleGoldLabel,
+            UI.Panel { position = "absolute", left = p(29), top = p(158), width = p(37), height = p(37), backgroundImage = "image/nightgate/currency/asset_90278eb1.png", backgroundFit = "contain" }, self.battleCrystalLabel,
+            UI.Panel { position = "absolute", left = p(42), top = p(224), width = p(85), height = p(70), backgroundImage = "image/nightgate/ui/battle/equip_box.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT },
+            self.wallBar,
+            transparentButton { position = "absolute", right = p(20), top = p(18), width = p(70), height = p(60), onClick = function() self.battle:ReturnHome(); self:Refresh(true) end },
+        },
+    }
+    return self.battleHUD
+end
+
+function AppUI:BuildResultModal()
+    local p = function(v) return self:P(v) end
+    self.resultTitle = UI.Label { text = "守卫成功", position = "absolute", left = p(152), top = p(-26), width = p(255), height = p(56), fontSize = p(34), fontWeight = "bold", fontColor = WHITE, textAlign = "center" }
+    self.resultMessage = UI.Label { text = "", position = "absolute", left = p(80), top = p(47), width = p(400), height = p(42), fontSize = p(22), fontColor = WHITE, textAlign = "center" }
+    self.resultGold = UI.Label { text = "+0", position = "absolute", left = p(212), top = p(96), width = p(115), height = p(38), fontSize = p(24), fontColor = WHITE }
+    self.resultCrystal = UI.Label { text = "+0", position = "absolute", left = p(212), top = p(143), width = p(115), height = p(38), fontSize = p(24), fontColor = WHITE }
+    self.resultNone = UI.Label { text = "本轮没有掉落装备", position = "absolute", left = p(130), top = p(330), width = p(300), height = p(50), fontSize = p(20), fontColor = MUTED, textAlign = "center" }
+    self.resultDropCells = {}
+    local dropChildren = {}
+    for index = 1, 20 do
+        local col = (index - 1) % 5
+        local row = math.floor((index - 1) / 5)
+        local icon = UI.Panel { position = "absolute", left = p(13), top = p(13), width = p(52), height = p(52), backgroundFit = "contain", backgroundColor = TRANSPARENT }
+        local border = UI.Panel { position = "absolute", left = 0, top = 0, width = p(78), height = p(78), backgroundImage = EQUIPMENT_CELL_BORDER, backgroundFit = "stretch", backgroundColor = TRANSPARENT }
+        local root = UI.Panel {
+            visible = false, position = "absolute", left = p(11 + col * 90), top = p(18 + row * 82), width = p(78), height = p(78),
+            backgroundImage = EQUIPMENT_CELL_BG, backgroundFit = "stretch", backgroundColor = TRANSPARENT,
+            children = { border, icon },
+        }
+        self.resultDropCells[index] = { root = root, border = border, icon = icon }
+        dropChildren[#dropChildren + 1] = root
+    end
+    local dropPanel = UI.Panel { position = "absolute", left = p(35), top = p(190), width = p(490), height = p(349), backgroundImage = "image/nightgate/ui/finish/table_bg.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT, children = dropChildren }
+    self.resultReplayButton = self:ImageButton("下一夜", 66, 615, 200, 70, "image/nightgate/ui/finish/button.png", function()
+        if self.battle.activeMode == "final" then
+            self.battle:StartFinalNight(self.battle.finalDifficulty)
+        else
+            self.battle:StartNight()
+        end
+        self:Refresh(true)
+    end)
+    self.resultUpgradeButton = self:ImageButton("返回升级", 308, 615, 200, 70, "image/nightgate/ui/finish/button.png", function()
+        self.battle:DismissResult()
+        self:Refresh(true)
+    end)
+    self.resultModal = UI.Panel {
+        visible = false, position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080), backgroundColor = { 0, 0, 0, 215 },
+        children = {
+            UI.Panel {
+                position = "absolute", left = p(722), top = p(205), width = p(560), height = p(729),
+                backgroundImage = "image/nightgate/ui/finish/window.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT,
+                children = {
+                    UI.Panel { position = "absolute", left = p(127), top = p(-42), width = p(305), height = p(85), backgroundImage = "image/nightgate/ui/finish/title.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT },
+                    self.resultTitle, self.resultMessage,
+                    UI.Panel { position = "absolute", left = p(170), top = p(96), width = p(34), height = p(34), backgroundImage = "image/nightgate/currency/asset_632cd9da.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }, self.resultGold,
+                    UI.Panel { position = "absolute", left = p(170), top = p(143), width = p(34), height = p(34), backgroundImage = "image/nightgate/currency/asset_90278eb1.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }, self.resultCrystal,
+                    dropPanel, self.resultNone, self.resultReplayButton, self.resultUpgradeButton,
+                },
+            },
+        },
+    }
+    return self.resultModal
+end
+
+function AppUI:Build()
+    local p = function(v) return self:P(v) end
+    self.gameOverlay = UI.Panel {
+        visible = false, position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080), backgroundColor = DARK,
+        children = { self:BuildSkillPage(), self:BuildEquipmentPage(), self:BuildTopBar(), self:BuildQuickPanel() },
+    }
+    self.designRoot = UI.Panel {
+        position = "absolute", left = self.offsetX, top = self.offsetY, width = p(1920), height = p(1080),
+        children = { self:BuildMainMenu(), self.gameOverlay, self:BuildBattleHUD(), self:BuildDifficultyModal(), self:BuildEquipmentDetailModal(), self:BuildResultModal() },
+    }
+    self.root = UI.Panel { width = "100%", height = "100%", backgroundColor = { 0, 0, 0, 255 }, children = { self.designRoot } }
     UI.SetRoot(self.root)
     self:Refresh(true)
 end
@@ -292,123 +685,265 @@ function AppUI:IsBlocking()
     return self.battle.state ~= "running"
 end
 
-function AppUI:RefreshEquipment()
-    for index = 1, #self.wallTabButtons do
-        self.wallTabButtons[index]:SetStyle({ backgroundColor = index == self.selectedWall and { 67, 86, 154, 255 } or { 54, 50, 59, 255 } })
+function AppUI:RefreshSkillTree()
+    for index = 1, #self.skillNodes do
+        local node = self.skillNodes[index]
+        node.level = Skills.GetLevel(self.battle.skillLevels, node.id)
+        node.state = Skills.GetNodeState(self.battle.skillLevels, node.definition, self.battle.bestNight)
+        node.revealed = Skills.IsRevealed(self.battle.skillLevels, node.definition)
     end
-    for _, role in ipairs({ "captain", "hero" }) do
+    local selectedDefinition = self.selectedSkill and Skills.GetDefinition(self.selectedSkill) or nil
+    if selectedDefinition and not Skills.IsRevealed(self.battle.skillLevels, selectedDefinition) then
+        self.selectedSkill = nil
+        self.skillDetail:SetVisible(false)
+    end
+    self.skillCanvas:SetSelected(self.selectedSkill)
+    if self.selectedSkill then
+        local definition = Skills.GetDefinition(self.selectedSkill)
+        local level = Skills.GetLevel(self.battle.skillLevels, self.selectedSkill)
+        local cost = Skills.GetCost(self.battle.skillLevels, self.selectedSkill)
+        local reason = Skills.GetUnlockReason(self.battle.skillLevels, definition, self.battle.bestNight)
+        local selectedNode = self:GetSkillNode(self.selectedSkill)
+        local formalLocked = selectedNode and selectedNode.demoLimit and selectedNode.state == "locked"
+        if formalLocked then reason = "正式版解锁" end
+        local locked = reason ~= nil
+        local bottomTop = locked and 182 or 210
+        local effectLevel = cost and (level + 1) or math.max(1, level)
+        self.skillDetailTitle:SetText(definition.name .. "(" .. tostring(level) .. "/" .. tostring(#definition.costs) .. ")")
+        self.skillDetailText:SetText(reason or Skills.GetEffectText(definition, effectLevel))
+        self.skillDetailText:SetStyle({
+            top = self:P(65), height = self:P(bottomTop - 65),
+            fontColor = locked and { 219, 211, 205, 255 } or { 116, 218, 61, 255 },
+        })
+        self.skillDetailDividerBottom:SetStyle({ top = self:P(bottomTop) })
+        local showCost = cost ~= nil or formalLocked
+        self.skillDetailCostIcon:SetVisible(showCost)
+        self.skillDetailCostIcon:SetStyle({ top = self:P(bottomTop + 10) })
+        self.skillDetailCost:SetVisible(showCost)
+        self.skillDetailCost:SetText(formalLocked and "???" or (showCost and tostring(cost) or ""))
+        self.skillDetailCost:SetStyle({
+            top = self:P(bottomTop + 7),
+            fontColor = formalLocked and { 250, 190, 16, 255 }
+                or (self.battle.gold >= (cost or 0) and WHITE or { 224, 91, 91, 255 }),
+        })
+        self.skillDetailHint:SetVisible(not showCost)
+        self.skillDetailHint:SetText(showCost and "" or "已满级")
+        self.skillDetailHint:SetStyle({ top = self:P(bottomTop + 6) })
+        self:PositionSkillDetail(self.selectedSkill, locked)
+    end
+end
+
+function AppUI:RefreshEquipment()
+    local unlockedHeroes = self.battle:GetUnlockedHeroes()
+    local unlockedArchers = self.battle:GetUnlockedArchers()
+    for index = 1, #self.characterRows do
+        local row = self.characterRows[index]
+        local roleUnlocked = self.battle:IsRoleUnlocked(row.data.wall, row.data.role)
+        if row.data.role == "hero" then
+            local hero = self.battle:GetHeroForSide(row.data.wall)
+            row.portrait:SetStyle({ backgroundImage = hero and hero.sprite or row.data.icon, backgroundFit = "contain" })
+            row.portrait:SetDisabled(#unlockedHeroes == 0)
+            row.change:SetVisible(#unlockedHeroes > 0)
+            row.lockLabel:SetText(hero and hero.name or (#unlockedHeroes > 0 and "点击部署" or "技能树未解锁"))
+        else
+            local archer = self.battle:GetArcherForSide(row.data.wall)
+            row.portrait:SetStyle({ backgroundImage = archer and archer.sprite or row.data.icon, backgroundFit = "contain" })
+            row.portrait:SetDisabled(not roleUnlocked)
+            row.change:SetVisible(#unlockedArchers > 1)
+            row.lockLabel:SetText(archer and archer.name or "技能树未解锁")
+        end
+        row.roleLock:SetVisible(not roleUnlocked)
+        row.lockLabel:SetVisible(true)
+        row.lockLabel:SetStyle({ fontColor = roleUnlocked and WHITE or { 215, 94, 88, 255 } })
+        row.tip:SetVisible(roleUnlocked)
         for slot = 1, 2 do
-            local instance = Equipment.GetEquipped(self.battle, self.selectedWall, role, slot)
+            local instance = Equipment.GetEquipped(self.battle, row.data.wall, row.data.role, slot)
             local item = Equipment.GetItem(instance)
-            local selected = role == self.selectedEquipRole and slot == self.selectedEquipSlot
-            local button = self.equipSlotButtons[role][slot]
-            if item then
-                button:SetText("Lv." .. tostring(instance.level or 0))
-                button:SetDisabled(false)
-                button:SetStyle({ backgroundImage = item.icon, backgroundImageOpacity = 1, borderWidth = selected and 4 or 2, borderColor = selected and Config.COLORS.text or QUALITY_COLORS[item.quality] })
-                self.equipSlotLabels[role][slot]:SetText(item.qualityName .. " " .. SLOT_NAMES[role][slot])
-            else
-                button:SetText(SLOT_NAMES[role][slot])
-                button:SetDisabled(false)
-                button:SetStyle({ backgroundImageOpacity = 0, borderWidth = selected and 4 or 2, borderColor = selected and Config.COLORS.text or Config.COLORS.border })
-                self.equipSlotLabels[role][slot]:SetText("空 " .. SLOT_NAMES[role][slot])
-            end
+            local selected = self.selectedEquip and self.selectedEquip.wall == row.data.wall and self.selectedEquip.role == row.data.role and self.selectedEquip.slot == slot
+            local cell = row.slots[slot]
+            cell.root:SetStyle({
+                backgroundImage = item and EQUIPMENT_CELL_BG or EQUIPMENT_ADD_BG,
+                imageTint = not roleUnlocked and { 77, 68, 79, 255 } or (item and (QUALITY_COLORS[item.quality] or WHITE) or WHITE),
+                borderColor = selected and WHITE or TRANSPARENT,
+                borderWidth = self:P(selected and 3 or 0),
+            })
+            cell.border:SetVisible(item ~= nil and roleUnlocked)
+            cell.border:SetStyle({ imageTint = item and (QUALITY_COLORS[item.quality] or WHITE) or WHITE })
+            cell.icon:SetStyle({ backgroundImage = roleUnlocked and (item and item.icon or EQUIPMENT_ADD_ICON) or ROLE_LOCK, backgroundImageOpacity = roleUnlocked and 1 or 0.72 })
+            cell.lockIcon:SetVisible(not roleUnlocked or (instance ~= nil and instance.locked == true))
+            cell.newLabel:SetVisible(roleUnlocked and instance ~= nil and instance.new == true)
+            cell.levelLabel:SetText(instance and ("lv." .. tostring(instance.level or 0)) or "")
+            cell.button:SetDisabled(not roleUnlocked and instance == nil)
         end
     end
-
-    local selectedInstance = Equipment.GetEquipped(self.battle, self.selectedWall, self.selectedEquipRole, self.selectedEquipSlot)
-    self.equipmentDetailLabel:SetText(Equipment.Describe(selectedInstance))
-    self.equipmentShardsLabel:SetText("装备碎片 " .. tostring(self.battle.equipmentShards))
-    self.unequipButton:SetDisabled(selectedInstance == nil or #self.battle.inventory >= Config.EQUIPMENT_CAPACITY)
-    local strengthenCost = Equipment.GetStrengthenCost(selectedInstance)
-    self.strengthenButton:SetText(strengthenCost and ("强化 · " .. tostring(strengthenCost)) or "已满级")
-    self.strengthenButton:SetDisabled(not strengthenCost or self.battle.equipmentShards < strengthenCost)
-    self.inventoryTitleLabel:SetText("背包 " .. tostring(#self.battle.inventory) .. "/" .. tostring(Config.EQUIPMENT_CAPACITY) .. " · 点击自动装配")
-
     for index = 1, #self.inventoryButtons do
         local instance = self.battle.inventory[index]
         local item = Equipment.GetItem(instance)
-        local button = self.inventoryButtons[index]
+        local selected = self.selectedInventory == index
+        local cell = self.inventoryButtons[index]
+        cell.root:SetVisible(instance ~= nil)
+        cell.root:SetStyle({
+            backgroundImage = EQUIPMENT_CELL_BG,
+            imageTint = item and (QUALITY_COLORS[item.quality] or WHITE) or WHITE,
+            borderColor = selected and WHITE or TRANSPARENT,
+            borderWidth = self:P(selected and 3 or 0),
+        })
+        cell.border:SetStyle({ imageTint = item and (QUALITY_COLORS[item.quality] or WHITE) or WHITE })
+        cell.icon:SetStyle({ backgroundImage = item and item.icon or "", backgroundImageOpacity = 1 })
+        cell.lockIcon:SetVisible(instance ~= nil and instance.locked == true)
+        cell.newLabel:SetVisible(instance ~= nil and instance.new == true)
+        cell.levelLabel:SetText(instance and ("lv." .. tostring(instance.level or 0)) or "")
+        cell.button:SetDisabled(instance == nil)
+    end
+    self.inventoryCount:SetText(tostring(#self.battle.inventory) .. "/" .. tostring(Config.EQUIPMENT_CAPACITY))
+    self.equipmentTooltip:SetVisible(self.selectedInventory ~= nil and self.battle.inventory[self.selectedInventory] ~= nil)
+    if self.selectedInventory then
+        local instance = self.battle.inventory[self.selectedInventory]
+        local item = Equipment.GetItem(instance)
         if item then
-            button:SetText(instance.level and instance.level > 0 and ("Lv." .. tostring(instance.level)) or "")
-            button:SetDisabled(false)
-            button:SetStyle({ backgroundImage = item.icon, backgroundImageOpacity = 1, borderColor = QUALITY_COLORS[item.quality] or Config.COLORS.border })
-        else
-            button:SetText("+")
-            button:SetDisabled(true)
-            button:SetStyle({ backgroundImageOpacity = 0, borderColor = { 78, 73, 82, 255 } })
+            self.tooltipIcon:SetStyle({ backgroundImage = item.icon })
+            self.tooltipName:SetText(item.name)
+            self.tooltipName:SetStyle({ fontColor = QUALITY_COLORS[item.quality] or WHITE })
+            self.tooltipQuality:SetText("lv." .. tostring(instance.level or 0) .. "  " .. tostring(item.qualityName or ""))
+            self.tooltipEffects:SetText(Equipment.DescribeEffects(instance))
+            self.tooltipRecycleValue:SetText(tostring(Config.EQUIPMENT_RECYCLE[item.quality] or 0))
         end
     end
-    local recycleCount = Equipment.GetRecyclePreview(self.battle)
     self.recycleButton:SetText(self.recycleConfirmTimer > 0 and "再次确认分解" or "批量分解")
-    self.recycleButton:SetDisabled(recycleCount == 0)
-    self.sortButton:SetDisabled(#self.battle.inventory < 2)
+    self:RefreshEquipmentDetail()
+end
+
+function AppUI:RefreshEquipmentDetail()
+    if not self.equipmentDetailModal then return end
+    local instance = self:GetEquipmentDetailInstance()
+    local item = Equipment.GetItem(instance)
+    if not instance or not item then
+        self.equipmentDetailTarget = nil
+        self.equipmentDetailModal:SetVisible(false)
+        return
+    end
+    local target = self.equipmentDetailTarget
+    self.equipmentDetailModal:SetVisible(self.screen == "game" and self.selectedTab == "equipment" and self.battle.state ~= "running")
+    self.detailCellBorder:SetStyle({ imageTint = QUALITY_COLORS[item.quality] or WHITE })
+    self.detailIcon:SetStyle({ backgroundImage = item.icon })
+    self.detailName:SetText(item.name)
+    self.detailName:SetStyle({ fontColor = QUALITY_COLORS[item.quality] or WHITE })
+    self.detailQuality:SetText((item.qualityName or "") .. "  Lv." .. tostring(instance.level or 0))
+    self.detailCellLevel:SetText("lv." .. tostring(instance.level or 0))
+    self.detailCellLock:SetVisible(instance.locked == true)
+    self.detailCellEquipped:SetVisible(target.kind == "equipped")
+    self.detailLockButton:SetText(instance.locked and "解除锁定" or "锁定")
+    self.detailEffects:SetText(Equipment.DescribeEffects(instance))
+    if target.kind == "inventory" then
+        local wall = self.selectedEquip and self.selectedEquip.wall or 1
+        local roleUnlocked = self.battle:IsRoleUnlocked(wall, item.role)
+        self.detailPrimaryButton:SetVisible(false)
+        self.detailSecondaryButton:SetVisible(false)
+        self.detailFuncButton:SetVisible(true)
+        self.detailFuncButton:SetText(roleUnlocked and ("装配 · 第" .. tostring(wall) .. "面") or "角色尚未解锁")
+        self.detailFuncButton:SetDisabled(not roleUnlocked)
+    else
+        local cost = Equipment.GetStrengthenCost(instance)
+        local roleUnlocked = self.battle:IsRoleUnlocked(target.wall, target.role)
+        self.detailPrimaryButton:SetVisible(true)
+        self.detailSecondaryButton:SetVisible(true)
+        self.detailFuncButton:SetVisible(false)
+        self.detailPrimaryButton:SetText(cost and ("强化  ◆" .. tostring(cost)) or "已满级")
+        self.detailPrimaryButton:SetDisabled(not roleUnlocked or cost == nil or self.battle.equipmentShards < (cost or 0))
+        self.detailSecondaryButton:SetText("卸下")
+    end
+end
+
+function AppUI:RefreshDifficultyModal()
+    if not self.difficultyNightLabel then return end
+    self.difficultySelected = math.max(0, math.min(Config.MAX_FINAL_DIFFICULTY, self.difficultySelected or 0))
+    local config = self.battle:GetFinalDifficultyConfig(self.difficultySelected)
+    local modifiers = config.modifiers or {}
+    self.difficultyNightLabel:SetText("难度 " .. tostring(self.difficultySelected))
+    self.difficultyModifiersLabel:SetText(table.concat({
+        "关卡难度                         +" .. tostring(config.levelDifficultyAdd or 0),
+        "敌人血量额外加成             +" .. tostring(modifiers[79] or 0) .. ".0%",
+        "敌人攻击额外加成             +" .. tostring(modifiers[80] or 0) .. ".0%",
+        "敌人移动速度                    +" .. tostring(modifiers[81] or 0) .. ".0%",
+        "召唤晶石怪个数                 +" .. tostring(modifiers[59] or 0),
+        "结算时金币额外获得          +" .. tostring(modifiers[64] or 0) .. ".0%",
+        "结算时晶石额外获得          +" .. tostring(modifiers[65] or 0) .. ".0%",
+        "装备掉落率加成                 +" .. tostring(modifiers[82] or 0) .. ".0%",
+    }, "\n"))
+    local unlocked = self.difficultySelected <= self.battle.finalDifficultyUnlocked
+    self.difficultyStatusLabel:SetText(unlocked and "已解锁" or ("       " .. tostring(config.cost)))
+    self.difficultyCostIcon:SetVisible(not unlocked)
+    self.difficultyEnterButton:SetText(unlocked and "进入" or ("解锁 · " .. tostring(config.cost)))
+    self.difficultyEnterButton:SetDisabled(not unlocked and (self.difficultySelected ~= self.battle.finalDifficultyUnlocked + 1 or self.battle.gold < config.cost))
+    self.difficultyPrevButton:SetDisabled(self.difficultySelected <= 0)
+    self.difficultyNextButton:SetDisabled(self.difficultySelected >= Config.MAX_FINAL_DIFFICULTY)
+end
+
+function AppUI:RefreshResultModal()
+    local isVictory = self.battle.state == "victory"
+    local isDefeat = self.battle.state == "defeat"
+    self.resultModal:SetVisible(isVictory or isDefeat)
+    if not isVictory and not isDefeat then return end
+    self.resultTitle:SetText(isVictory and "守卫成功" or "城墙失守")
+    self.resultMessage:SetText(self.battle.resultMessage or "")
+    self.resultGold:SetText("+" .. tostring(math.max(0, math.floor(self.battle.gold - (self.battle.runStartGold or self.battle.gold)))))
+    self.resultCrystal:SetText("+" .. tostring(math.max(0, math.floor(self.battle.crystals - (self.battle.runStartCrystals or self.battle.crystals)))))
+    local drops = self.battle.runDrops or {}
+    self.resultNone:SetVisible(#drops == 0)
+    for index = 1, #self.resultDropCells do
+        local cell = self.resultDropCells[index]
+        local instance = drops[index]
+        local item = Equipment.GetItem(instance)
+        cell.root:SetVisible(item ~= nil)
+        if item then
+            cell.root:SetStyle({ imageTint = QUALITY_COLORS[item.quality] or WHITE })
+            cell.border:SetStyle({ imageTint = QUALITY_COLORS[item.quality] or WHITE })
+            cell.icon:SetStyle({ backgroundImage = item.icon })
+        end
+    end
+    self.resultReplayButton:SetText(isVictory and (self.battle.activeMode == "final" and "再次挑战" or "下一夜") or "重新挑战")
 end
 
 function AppUI:Refresh(force)
-    if not force and self.updateTimer > 0 then
-        return
-    end
-    local battle = self.battle
-    local stats = battle:GetStats()
-    local running = battle.state == "running"
+    if not force and self.updateTimer > 0 then return end
+    local running = self.battle.state == "running"
+    self.mainMenu:SetVisible(not running and self.screen == "mainmenu")
+    self.gameOverlay:SetVisible(not running and self.screen == "game")
     self.battleHUD:SetVisible(running)
-    self.homeOverlay:SetVisible(not running)
-    self.nightLabel:SetText("第 " .. tostring(battle.night or battle.nextNight) .. " 晚")
-    self.battleGoldLabel:SetText("金币 " .. tostring(math.floor(battle.gold)))
-    self.battleCrystalLabel:SetText("晶石 " .. tostring(math.floor(battle.crystals)))
-    self.wallBar:SetMax(battle.wallMax or stats.wallMax)
-    self.wallBar:SetValue(battle.wallHP or stats.wallMax)
-    self.wallLabel:SetText(tostring(math.floor(battle.wallHP or stats.wallMax)) .. " / " .. tostring(math.floor(battle.wallMax or stats.wallMax)))
-    self.homeGoldLabel:SetText("金币 " .. tostring(math.floor(battle.gold)))
-    self.homeCrystalLabel:SetText("晶石 " .. tostring(math.floor(battle.crystals)))
-    self.resultLabel:SetText(battle.messageTimer > 0 and battle.message or battle.resultMessage or "")
-    self.runNightLabel:SetText("第 " .. tostring(battle.nextNight) .. " 晚")
-    self.startButton:SetText(battle.state == "defeat" and "重新挑战" or "新轮次")
     self.skillPage:SetVisible(self.selectedTab == "skills")
     self.equipmentPage:SetVisible(self.selectedTab == "equipment")
-    self.skillTabButton:SetStyle({ backgroundColor = self.selectedTab == "skills" and { 67, 86, 154, 255 } or { 54, 50, 59, 255 } })
-    self.equipTabButton:SetStyle({ backgroundColor = self.selectedTab == "equipment" and { 67, 86, 154, 255 } or { 54, 50, 59, 255 } })
-
-    for branch = 1, 4 do
-        self.branchButtons[branch]:SetStyle({ backgroundColor = branch == self.selectedBranch and { 67, 86, 154, 255 } or { 54, 50, 59, 255 } })
-    end
-    for index = 1, #Skills.Definitions do
-        local definition = Skills.Definitions[index]
-        local visible = definition.branch == 0 or definition.branch == self.selectedBranch
-        self.nodePanels[definition.id]:SetVisible(visible)
-        local level = Skills.GetLevel(battle.skillLevels, definition.id)
-        local state = Skills.GetNodeState(battle.skillLevels, definition, battle.bestNight)
-        self.nodeLabels[definition.id]:SetText(tostring(level) .. "/" .. tostring(#definition.costs))
-        self.nodeButtons[definition.id]:SetStyle({
-            backgroundImageOpacity = state == "locked" and 0.26 or (state == "available" and 0.78 or 1),
-            borderColor = NODE_COLORS[state], borderWidth = definition.id == self.selectedSkill and 4 or 2,
-        })
-    end
-    local selected = Skills.GetDefinition(self.selectedSkill) or Skills.Definitions[1]
-    local level = Skills.GetLevel(battle.skillLevels, selected.id)
-    local cost = Skills.GetCost(battle.skillLevels, selected.id)
-    local reason = Skills.GetUnlockReason(battle.skillLevels, selected, battle.bestNight)
-    self.skillTitle:SetText(selected.name .. " · " .. selected.id .. "（" .. tostring(level) .. "/" .. tostring(#selected.costs) .. "）")
-    self.skillDescription:SetText(reason or (cost and ("下一级：" .. Skills.GetEffectText(selected, level + 1)) or ("已满级：" .. Skills.GetEffectText(selected, level))))
-    if reason then
-        self.skillUpgradeButton:SetText(reason)
-        self.skillUpgradeButton:SetDisabled(true)
-    elseif not cost then
-        self.skillUpgradeButton:SetText("已满级 · 节点持续点亮")
-        self.skillUpgradeButton:SetDisabled(true)
+    self.skillTabButton:SetStyle({ backgroundImage = BLUE_BUTTON })
+    self.equipTabButton:SetStyle({ backgroundImage = BLUE_BUTTON })
+    self.goldLabel:SetText(tostring(math.floor(self.battle.gold)))
+    self.crystalLabel:SetText(tostring(math.floor(self.battle.crystals)))
+    self.shardLabel:SetText(tostring(math.floor(self.battle.equipmentShards)))
+    if self.battle:IsFinalNightUnlocked() then
+        self.runNightLabel:SetText("最终之夜  难度" .. tostring(self.battle.finalDifficultySelected or 0))
     else
-        self.skillUpgradeButton:SetText((level == 0 and "点亮" or "升级") .. " · " .. tostring(cost) .. " 金币")
-        self.skillUpgradeButton:SetDisabled(battle.gold < cost)
+        self.runNightLabel:SetText("第 " .. tostring(self.battle.nextNight) .. " 晚")
     end
-
-    local damageCost = Skills.GetQuickCost("damage", battle.quickDamageLevel)
-    local wallCost = Skills.GetQuickCost("wall", battle.quickWallLevel)
-    self.quickDamageButton:SetText("所有伤害\n" .. tostring(battle.quickDamageLevel * 5) .. "% → " .. tostring((battle.quickDamageLevel + 1) * 5) .. "% · " .. tostring(damageCost))
-    self.quickDamageButton:SetDisabled(battle.crystals < damageCost)
-    self.quickWallButton:SetText("城墙血量加成\n" .. tostring(battle.quickWallLevel * 10) .. "% → " .. tostring((battle.quickWallLevel + 1) * 10) .. "% · " .. tostring(wallCost))
-    self.quickWallButton:SetDisabled(battle.crystals < wallCost)
+    self.nightLabel:SetText(self.battle.activeMode == "final" and ("最终之夜  难度" .. tostring(self.battle.finalDifficulty)) or ("第 " .. tostring(self.battle.night or self.battle.nextNight) .. " 晚"))
+    self.battleGoldLabel:SetText(tostring(math.floor(self.battle.gold)))
+    self.battleCrystalLabel:SetText(tostring(math.floor(self.battle.crystals)))
+    local stats = self.battle:GetStats()
+    local wallMax = math.max(1, self.battle.wallMax or stats.wallMax)
+    local wallRatio = math.max(0, math.min(1, (self.battle.wallHP or wallMax) / wallMax))
+    self.wallBarFill:SetStyle({ width = self:P(790 * wallRatio) })
+    self.wallLabel:SetText(tostring(math.floor(self.battle.wallHP or stats.wallMax)) .. " / " .. tostring(math.floor(self.battle.wallMax or stats.wallMax)))
+    local damageCost = Skills.GetQuickCost("damage", self.battle.quickDamageLevel)
+    local wallCost = Skills.GetQuickCost("wall", self.battle.quickWallLevel)
+    self.quickDamageValueLabel:SetText(tostring(self.battle.quickDamageLevel * 5) .. " → " .. tostring((self.battle.quickDamageLevel + 1) * 5) .. "%")
+    self.quickWallValueLabel:SetText(tostring(self.battle.quickWallLevel * 10) .. " → " .. tostring((self.battle.quickWallLevel + 1) * 10) .. "%")
+    self.quickDamageCostLabel:SetText(tostring(damageCost))
+    self.quickWallCostLabel:SetText(tostring(wallCost))
+    self.quickDamageCostLabel:SetStyle({ fontColor = self.battle.crystals >= damageCost and { 126, 223, 75, 255 } or { 224, 91, 91, 255 } })
+    self.quickWallCostLabel:SetStyle({ fontColor = self.battle.crystals >= wallCost and { 126, 223, 75, 255 } or { 224, 91, 91, 255 } })
+    self.quickDamageButton:SetDisabled(self.battle.crystals < damageCost)
+    self.quickWallButton:SetDisabled(self.battle.crystals < wallCost)
+    self:RefreshSkillTree()
     self:RefreshEquipment()
+    self:RefreshDifficultyModal()
+    self:RefreshResultModal()
     self.updateTimer = 0.08
 end
 

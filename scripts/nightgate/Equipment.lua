@@ -3,14 +3,27 @@ local OriginalData = require("nightgate.OriginalData")
 
 local Equipment = {}
 
+local PERCENT_ATTRIBUTES = {
+    [4] = true, [5] = true, [7] = true, [8] = true, [16] = true, [17] = true,
+    [26] = true, [27] = true, [28] = true, [29] = true, [30] = true, [32] = true,
+    [34] = true, [35] = true, [47] = true, [55] = true, [57] = true, [60] = true,
+    [61] = true, [63] = true,
+}
+
 local function copyInstance(instance)
-    return { id = instance.id, level = instance.level or 0, locked = instance.locked == true }
+    return {
+        id = instance.id,
+        level = instance.level or 0,
+        locked = instance.locked == true,
+        new = instance.new == true,
+    }
 end
 
 function Equipment.NormalizeInstance(value)
     local id = nil
     local level = 0
     local locked = false
+    local isNew = false
     if type(value) == "number" then
         id = Config.EQUIPMENT_BY_ID[value] and value or Config.LEGACY_EQUIPMENT_MAP[value]
     elseif type(value) == "table" then
@@ -18,11 +31,12 @@ function Equipment.NormalizeInstance(value)
         id = Config.EQUIPMENT_BY_ID[rawId] and rawId or Config.LEGACY_EQUIPMENT_MAP[rawId]
         level = math.max(0, math.min(30, math.floor(tonumber(value.level) or 0)))
         locked = value.locked == true
+        isNew = value.new == true
     end
     if not id then
         return nil
     end
-    return { id = id, level = level, locked = locked }
+    return { id = id, level = level, locked = locked, new = isNew }
 end
 
 function Equipment.NormalizeInventory(source)
@@ -98,6 +112,9 @@ function Equipment.EquipInventoryItem(battle, inventoryIndex, wallIndex)
     if not item or wallIndex < 1 or wallIndex > 4 then
         return false, "装备不存在"
     end
+    if battle.IsRoleUnlocked and not battle:IsRoleUnlocked(wallIndex, item.role) then
+        return false, battle:GetRoleUnlockMessage(wallIndex, item.role)
+    end
     local previous = battle.equipment[wallIndex][item.role][item.slot]
     battle.equipment[wallIndex][item.role][item.slot] = copyInstance(instance)
     table.remove(battle.inventory, inventoryIndex)
@@ -161,7 +178,7 @@ function Equipment.QuickMerge(battle)
         local level = math.max(battle.inventory[first].level or 0, battle.inventory[second].level or 0)
         table.remove(battle.inventory, second)
         table.remove(battle.inventory, first)
-        battle.inventory[#battle.inventory + 1] = { id = targetId, level = level, locked = false }
+        battle.inventory[#battle.inventory + 1] = { id = targetId, level = level, locked = false, new = true }
         merged = merged + 1
     end
     if merged == 0 then
@@ -200,6 +217,9 @@ function Equipment.RecycleInventory(battle)
 end
 
 function Equipment.Strengthen(battle, wallIndex, role, slot)
+    if battle.IsRoleUnlocked and not battle:IsRoleUnlocked(wallIndex, role) then
+        return false, battle:GetRoleUnlockMessage(wallIndex, role)
+    end
     local instance = Equipment.GetEquipped(battle, wallIndex, role, slot)
     if not instance then
         return false, "请先选择已装备的槽位"
@@ -237,6 +257,24 @@ function Equipment.Describe(instance)
         parts[#parts + 1] = (OriginalData.AttributeNames[attr.type] or tostring(attr.type)) .. "+" .. tostring(attr.value)
     end
     return item.qualityName .. " · " .. item.name .. "  Lv." .. tostring(normalized.level) .. "  " .. table.concat(parts, " / ")
+end
+
+local function formatEffectValue(value, isPercent)
+    return string.format("%.1f", value) .. (isPercent and "%" or "")
+end
+
+function Equipment.DescribeEffects(instance)
+    local normalized = Equipment.NormalizeInstance(instance)
+    local item = normalized and Config.EQUIPMENT_BY_ID[normalized.id]
+    if not item then return "" end
+    local strengthen = Config.EQUIPMENT_STRENGTHEN[(normalized.level or 0) + 1]
+    local multiplier = 1 + (strengthen and strengthen.effectAdd or 0)
+    local lines = {}
+    for index = 1, #item.attributes do
+        local attr = item.attributes[index]
+        lines[#lines + 1] = (OriginalData.AttributeNames[attr.type] or tostring(attr.type)) .. "  +" .. formatEffectValue(attr.value * multiplier, PERCENT_ATTRIBUTES[attr.type] == true)
+    end
+    return table.concat(lines, "\n\n")
 end
 
 return Equipment

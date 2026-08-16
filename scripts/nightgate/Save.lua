@@ -11,6 +11,10 @@ local function normalize(data)
     data.quickDamageLevel = math.max(0, math.floor(tonumber(data.quickDamageLevel) or 0))
     data.quickWallLevel = math.max(0, math.floor(tonumber(data.quickWallLevel) or 0))
     data.equipmentShards = math.max(0, math.floor(tonumber(data.equipmentShards) or 0))
+    data.finalDifficultyUnlocked = math.max(0, math.floor(tonumber(data.finalDifficultyUnlocked) or 0))
+    data.finalDifficultySelected = math.max(0, math.floor(tonumber(data.finalDifficultySelected) or 0))
+    data.selectedArchers = type(data.selectedArchers) == "table" and data.selectedArchers or {}
+    data.selectedHeroes = type(data.selectedHeroes) == "table" and data.selectedHeroes or {}
     data.skillLevels = type(data.skillLevels) == "table" and data.skillLevels or {}
     data.inventory = type(data.inventory) == "table" and data.inventory or {}
     data.equipment = type(data.equipment) == "table" and data.equipment or {}
@@ -44,6 +48,10 @@ function Save.Store(battle)
         quickDamageLevel = math.floor(battle.quickDamageLevel),
         quickWallLevel = math.floor(battle.quickWallLevel),
         equipmentShards = math.floor(battle.equipmentShards),
+        finalDifficultyUnlocked = math.floor(battle.finalDifficultyUnlocked),
+        finalDifficultySelected = math.floor(battle.finalDifficultySelected),
+        selectedArchers = battle.selectedArchers,
+        selectedHeroes = battle.selectedHeroes,
         skillLevels = battle.skillLevels,
         inventory = battle.inventory,
         equipment = battle.equipment,
