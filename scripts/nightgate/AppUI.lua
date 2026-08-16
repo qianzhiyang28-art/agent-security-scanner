@@ -363,9 +363,9 @@ function AppUI:BuildInventory()
             end,
             onDoubleTap = function() self:OpenEquipmentDetail({ kind = "inventory", index = slot }) end,
             onLongPress = function() self:OpenEquipmentDetail({ kind = "inventory", index = slot }) end,
-            onDragStart = function(_, event) return self:StartEquipmentDrag(slot, event) end,
-            onDragMove = function(_, event) self:MoveEquipmentDrag(event) end,
-            onDragEnd = function(_, event) self:EndEquipmentDrag(event) end,
+            onDragStart = function(buttonWidget, event) return self:StartEquipmentDrag(slot, buttonWidget, event) end,
+            onDragMove = function(buttonWidget, event) self:MoveEquipmentDrag(buttonWidget, event) end,
+            onDragEnd = function(buttonWidget, event) self:EndEquipmentDrag(buttonWidget, event) end,
             onDragCancel = function() self:CancelEquipmentDrag() end,
         }
         local root = UI.Panel {
@@ -402,11 +402,17 @@ function AppUI:BuildEquipmentDragGhost()
     return self.equipmentDragGhost
 end
 
-function AppUI:PositionEquipmentDragGhost(event)
-    if not self.equipmentDragGhost or not event then return end
+function AppUI:GetEquipmentDragScreenPoint(buttonWidget, event)
+    local layout = buttonWidget and buttonWidget:GetAbsoluteLayout() or nil
+    return (layout and layout.x or 0) + (event and event.x or 0),
+        (layout and layout.y or 0) + (event and event.y or 0)
+end
+
+function AppUI:PositionEquipmentDragGhost(screenX, screenY)
+    if not self.equipmentDragGhost then return end
     local layout = self.gameOverlay and self.gameOverlay:GetAbsoluteLayout() or nil
-    local left = event.x - (layout and layout.x or self.offsetX) - self:P(48)
-    local top = event.y - (layout and layout.y or self.offsetY) - self:P(48)
+    local left = screenX - (layout and layout.x or self.offsetX) - self:P(48)
+    local top = screenY - (layout and layout.y or self.offsetY) - self:P(48)
     self.equipmentDragGhost:SetStyle({ left = left, top = top })
 end
 
@@ -433,7 +439,7 @@ function AppUI:ClearEquipmentDragHover()
     self.equipmentDragHover = nil
 end
 
-function AppUI:StartEquipmentDrag(index, event)
+function AppUI:StartEquipmentDrag(index, buttonWidget, event)
     local instance = self.battle.inventory[index]
     local item = Equipment.GetItem(instance)
     if not instance or not item then return false end
@@ -446,15 +452,17 @@ function AppUI:StartEquipmentDrag(index, event)
     self.equipmentDragGhostIcon:SetStyle({ backgroundImage = item.icon })
     self.equipmentDragGhost:SetStyle({ imageTint = QUALITY_COLORS[item.quality] or WHITE })
     self.equipmentDragGhost:SetVisible(true)
-    self:PositionEquipmentDragGhost(event)
+    local screenX, screenY = self:GetEquipmentDragScreenPoint(buttonWidget, event)
+    self:PositionEquipmentDragGhost(screenX, screenY)
     return true
 end
 
-function AppUI:MoveEquipmentDrag(event)
+function AppUI:MoveEquipmentDrag(buttonWidget, event)
     if not self.equipmentDrag then return end
-    self:PositionEquipmentDragGhost(event)
+    local screenX, screenY = self:GetEquipmentDragScreenPoint(buttonWidget, event)
+    self:PositionEquipmentDragGhost(screenX, screenY)
     self:ClearEquipmentDragHover()
-    local target = self:FindEquipmentDropTarget(event.x, event.y)
+    local target = self:FindEquipmentDropTarget(screenX, screenY)
     if not target then return end
     local item = self.equipmentDrag.item
     local valid = item.role == target.role and item.slot == target.slot
@@ -464,10 +472,11 @@ function AppUI:MoveEquipmentDrag(event)
     self.equipmentDragHover = target
 end
 
-function AppUI:EndEquipmentDrag(event)
+function AppUI:EndEquipmentDrag(buttonWidget, event)
     if not self.equipmentDrag then return end
-    self:PositionEquipmentDragGhost(event)
-    local target = self:FindEquipmentDropTarget(event.x, event.y)
+    local screenX, screenY = self:GetEquipmentDragScreenPoint(buttonWidget, event)
+    self:PositionEquipmentDragGhost(screenX, screenY)
+    local target = self:FindEquipmentDropTarget(screenX, screenY)
     local drag = self.equipmentDrag
     local valid = target and drag.item.role == target.role and drag.item.slot == target.slot
         and self.battle:IsRoleUnlocked(target.wall, target.role)

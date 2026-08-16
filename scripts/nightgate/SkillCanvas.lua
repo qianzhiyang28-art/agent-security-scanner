@@ -92,11 +92,11 @@ function SkillCanvas:EnsureImages(ctx)
     end
 end
 
-function SkillCanvas:FindNode(screenX, screenY)
-    local layout = self:GetAbsoluteLayout()
-    if not layout then return nil end
-    local x = screenX - layout.x - self.panX_
-    local y = screenY - layout.y - self.panY_
+function SkillCanvas:FindNode(pointerX, pointerY)
+    -- Pointer events are already converted into this widget's local space by
+    -- urhox-libs/UI. Only remove the canvas pan offset here.
+    local x = pointerX - self.panX_
+    local y = pointerY - self.panY_
     for index = #self.nodes_, 1, -1 do
         local node = self.nodes_[index]
         if node.revealed and x >= node.x and x <= node.x + node.size and y >= node.y and y <= node.y + node.size then
