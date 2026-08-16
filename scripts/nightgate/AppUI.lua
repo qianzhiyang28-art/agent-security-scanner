@@ -653,12 +653,16 @@ function AppUI:BuildEquipmentTooltip()
     self.tooltipIcon = UI.Panel { position = "absolute", left = p(18), top = p(18), width = p(60), height = p(60), backgroundFit = "contain" }
     self.tooltipName = UI.Label { text = "", position = "absolute", left = p(92), top = p(18), width = p(270), height = p(31), fontSize = p(20), fontWeight = "bold", fontColor = WHITE }
     self.tooltipQuality = UI.Label { text = "", position = "absolute", left = p(92), top = p(50), width = p(270), height = p(26), fontSize = p(15), fontColor = MUTED }
-    self.tooltipEffects = UI.Label { text = "", position = "absolute", left = p(18), top = p(92), width = p(360), height = p(110), fontSize = p(16), fontColor = { 105, 165, 255, 255 }, textAlign = "left" }
-    self.tooltipRecycleIcon = UI.Panel { position = "absolute", left = p(332), top = p(201), width = p(30), height = p(30), backgroundImage = "image/nightgate/currency/asset_b85ca26f.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
-    self.tooltipRecycleValue = UI.Label { text = "", position = "absolute", left = p(362), top = p(201), width = p(30), height = p(30), fontSize = p(18), fontColor = WHITE, textAlign = "left" }
+    self.tooltipEffects = UI.Label {
+        text = "", position = "absolute", left = p(18), top = p(92), width = p(364), height = p(150),
+        fontSize = p(16), fontColor = { 105, 165, 255, 255 }, textAlign = "left",
+        whiteSpace = "normal", verticalAlign = "top", lineHeight = 1.2,
+    }
+    self.tooltipRecycleIcon = UI.Panel { position = "absolute", left = p(332), top = p(250), width = p(30), height = p(30), backgroundImage = "image/nightgate/currency/asset_b85ca26f.png", backgroundFit = "contain", backgroundColor = TRANSPARENT }
+    self.tooltipRecycleValue = UI.Label { text = "", position = "absolute", left = p(362), top = p(250), width = p(30), height = p(30), fontSize = p(18), fontColor = WHITE, textAlign = "left" }
     self.tooltipHint = UI.Label { text = "长按打开详情", position = "absolute", left = p(15), bottom = p(12), width = p(370), height = p(24), fontSize = p(16), fontColor = WHITE, textAlign = "center" }
     self.equipmentTooltip = UI.Panel {
-        visible = false, position = "absolute", left = p(267), top = p(241), width = p(400), height = p(286),
+        visible = false, position = "absolute", left = p(267), top = p(241), width = p(400), height = p(340),
         backgroundColor = { 16, 10, 20, 252 }, borderColor = { 94, 70, 96, 255 }, borderWidth = p(2),
         children = { self.tooltipIcon, self.tooltipName, self.tooltipQuality, self.tooltipEffects, self.tooltipRecycleIcon, self.tooltipRecycleValue, self.tooltipHint },
     }
@@ -716,6 +720,7 @@ function AppUI:BuildEquipmentDetailModal()
     self.detailEffects = UI.Label {
         text = "", position = "absolute", left = p(39), top = p(177), width = p(540), height = p(464),
         padding = p(10), fontSize = p(20), fontColor = { 105, 165, 255, 255 }, textAlign = "left",
+        whiteSpace = "normal", verticalAlign = "top", lineHeight = 1.2,
     }
     self.detailPrimaryButton = self:ImageButton("强化", 84, 666, 200, 70, EQUIPMENT_DETAIL_BUTTON, function()
         local target = self.equipmentDetailTarget

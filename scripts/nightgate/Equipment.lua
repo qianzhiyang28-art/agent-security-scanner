@@ -274,7 +274,7 @@ function Equipment.DescribeEffects(instance)
         local attr = item.attributes[index]
         lines[#lines + 1] = (OriginalData.AttributeNames[attr.type] or tostring(attr.type)) .. "  +" .. formatEffectValue(attr.value * multiplier, PERCENT_ATTRIBUTES[attr.type] == true)
     end
-    return table.concat(lines, "\n\n")
+    return table.concat(lines, "\n")
 end
 
 return Equipment
