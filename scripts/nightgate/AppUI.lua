@@ -676,7 +676,10 @@ function AppUI:Build()
         position = "absolute", left = self.offsetX, top = self.offsetY, width = p(1920), height = p(1080),
         children = { self:BuildMainMenu(), self.gameOverlay, self:BuildBattleHUD(), self:BuildDifficultyModal(), self:BuildEquipmentDetailModal(), self:BuildResultModal() },
     }
-    self.root = UI.Panel { width = "100%", height = "100%", backgroundColor = { 0, 0, 0, 255 }, children = { self.designRoot } }
+    -- Raw NanoVG is rendered before the Widget tree. Keep the root transparent so
+    -- the battlefield remains visible beneath the battle HUD; individual menu
+    -- and progression screens provide their own opaque backgrounds.
+    self.root = UI.Panel { width = "100%", height = "100%", backgroundColor = TRANSPARENT, children = { self.designRoot } }
     UI.SetRoot(self.root)
     self:Refresh(true)
 end
