@@ -354,6 +354,7 @@ function Skills.GetStats(battle)
         materialDoubleChance = 0,
         crystalQualityChance = 0,
         normalCrystalChance = 0,
+        goldGainBonus = 0,
         goldSettlementBonus = 0,
         crystalSettlementBonus = 0,
         dragonAssist = 0,
@@ -370,6 +371,13 @@ function Skills.GetStats(battle)
         end
     end
     Prestige.ApplyStats(stats, battle.prestigeLevels or {})
+    local prestigeMilestone = Prestige.GetMilestone(battle.prestigeMilestone)
+    for index = 1, #Config.PRESTIGE_BLESSINGS do
+        local blessing = Config.PRESTIGE_BLESSINGS[index]
+        if prestigeMilestone >= blessing.night then
+            addAttribute(stats, blessing.attribute, blessing.value)
+        end
+    end
     stats.unlockedHeroes = Skills.GetUnlockedHeroes(levels)
     stats.archerCount = math.max(0, math.floor(stats.archerCount + 0.5))
     stats.archerUnlocked = stats.archerCount > 0

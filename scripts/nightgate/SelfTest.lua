@@ -236,13 +236,14 @@ function SelfTest.Run()
         and Prestige.CalculateReward(30) == 10, "转生点必须随本轮坚持夜数单调提高")
     check(prestigeBattle:CanPrestige(), "完成第10夜后必须满足转生条件")
     check(prestigeBattle:PerformPrestige(), "满足条件时必须可以执行转生")
-    check(prestigeBattle.prestigeCount == 1 and prestigeBattle:IsFinalNightUnlocked(), "转生后必须永久记录状态并解锁最终之夜")
+    check(prestigeBattle.prestigeCount == 1 and prestigeBattle.prestigeMilestone == 10
+        and prestigeBattle:IsFinalNightUnlocked(), "转生后必须永久记录第10夜祝福并解锁最终之夜")
     check(prestigeBattle.prestigePoints == 4 and prestigeBattle.prestigePointsTotal == 4,
         "完成第10夜转生必须获得4点可消费转生点")
-    check(prestigeBattle.gold == 3 and prestigeBattle.crystals == 0 and prestigeBattle.equipmentShards == 0
+    check(prestigeBattle.gold == 6 and prestigeBattle.crystals == 0 and prestigeBattle.equipmentShards == 0
         and #prestigeBattle.inventory == 0 and next(prestigeBattle.skillLevels) == nil
         and prestigeBattle.quickDamageLevel == 0 and prestigeBattle.quickWallLevel == 0 and prestigeBattle.nextNight == 1,
-        "转生必须重置普通成长但至少恢复新档基础金币，避免第一夜卡死")
+        "转生必须重置普通成长并携带6枚基础金币，避免第一夜卡死")
     check(prestigeBattle:TryUpgrade("0_0_0"), "转生后基础金币必须足够重新点亮普通技能树根节点")
 
     local function prestigeRevealedCount(levels)
@@ -253,34 +254,51 @@ function SelfTest.Run()
         return count
     end
     check(prestigeRevealedCount(prestigeBattle.prestigeLevels) == 1,
-        "转生技能树初始只能显示中央永恒火种")
+        "转生技能树初始只能显示中央黄金火种")
     check(prestigeBattle:TryPrestigeUpgrade("p_root") and prestigeBattle.prestigePoints == 3 and prestigeBattle.gold == 3,
-        "点亮永恒火种必须消耗1转生点并立即补发3开局金币")
+        "点亮黄金火种必须消耗1转生点，且不能伪装成即时补发金币")
     check(prestigeRevealedCount(prestigeBattle.prestigeLevels) == 5,
         "点亮转生树中央节点后只能显示四条第一层分支")
     check(prestigeBattle:TryPrestigeUpgrade("p_power") and prestigeBattle:TryPrestigeUpgrade("p_wall"),
         "转生点必须可以点亮伤害与城墙两条永久分支")
     local prestigeStats = prestigeBattle:GetStats()
-    check(closeTo(prestigeStats.damageMultiplier, 1.08) and prestigeStats.wallMax == 130,
-        "已点亮的转生伤害与城墙节点必须进入战斗属性")
+    check(closeTo(prestigeStats.damageMultiplier, 1.08) and prestigeStats.wallMax == 130
+        and closeTo(prestigeStats.goldGainBonus, 0.20), "已点亮的转生伤害、城墙与金币获取节点必须进入战斗属性")
+    check(prestigeStats.goldSettlementBonus == 50 and prestigeStats.crystalSettlementBonus == 50
+        and prestigeStats.extraCrystalMonsters == 2 and closeTo(prestigeStats.wallDodge, 0),
+        "第10夜转生必须结算原作前三项永久祝福，但不能提前获得第20夜属性")
+    local supplyStats = Battle.New({ prestigeCount = 1, prestigeMilestone = 10,
+        prestigeLevels = { p_root = 1, p_supply = 1 } }):GetStats()
+    check(closeTo(supplyStats.goldGainBonus, 0.50) and Prestige.GetStartingGold({ p_supply = 4 }) == 0,
+        "开拓储备每级必须增加30%金币获取，不得继续增加或补发开局金币")
     prestigeBattle.bestNight = 20
     check(prestigeBattle:CanPrestige() and prestigeBattle:PerformPrestige(), "达到条件后必须允许重复转生")
     check(prestigeBattle.prestigeCount == 2 and prestigeBattle.prestigePoints == 8
-        and prestigeBattle.prestigePointsTotal == 11 and prestigeBattle.gold == 6,
-        "第二次转生必须累加夜数奖励并保留永恒火种的开局金币")
+        and prestigeBattle.prestigePointsTotal == 11 and prestigeBattle.prestigeMilestone == 20 and prestigeBattle.gold == 6,
+        "第二次转生必须累加夜数奖励、基础金币并将永久祝福提升到第20夜")
     check(Prestige.GetLevel(prestigeBattle.prestigeLevels, "p_power") == 1
         and closeTo(prestigeBattle:GetStats().damageMultiplier, 1.08), "重复转生不得清除已点亮的转生技能")
+    local tierTwentyStats = prestigeBattle:GetStats()
+    check(closeTo(tierTwentyStats.wallDodge, 0.10) and closeTo(tierTwentyStats.cursorDoubleChance, 0.10)
+        and closeTo(tierTwentyStats.cursorRadiusBonus, 0.15) and closeTo(tierTwentyStats.archerBerserkChance, 0),
+        "第20夜转生必须追加闪避、双击和指针范围，但不能提前获得第30夜属性")
+
+    local tierThirtyStats = Battle.New({ prestigeCount = 1, prestigeMilestone = 30 }):GetStats()
+    check(closeTo(tierThirtyStats.archerBerserkChance, 0.05) and closeTo(tierThirtyStats.archerBossBonus, 0.50)
+        and tierThirtyStats.dragonAssist == 1, "第30夜转生必须结算狂暴、Boss增伤与古龙助战")
 
     local legacyPrestige = Battle.New({ prestigeCount = 1, gold = 0 })
     check(legacyPrestige.prestigePoints == 5 and Prestige.GetLevel(legacyPrestige.prestigeLevels, "p_root") == 1
-        and legacyPrestige.gold == 6, "旧版已转生存档必须迁移补偿点数、中央节点与开局金币")
+        and legacyPrestige.prestigeMilestone == 10 and legacyPrestige.gold == 6,
+        "旧版已转生存档必须迁移补偿点数、中央节点、第10夜祝福与开局金币")
 
     local freshSaveBattle = Battle.New({
         prestigeCount = 2, prestigePoints = 9, prestigePointsTotal = 15, prestigeLevels = { p_root = 1, p_power = 2 },
         gold = 99, crystals = 8, equipmentShards = 4, bestNight = 20, skillLevels = { ["1_1_1"] = 2 },
     })
     freshSaveBattle:StartNewSave()
-    check(freshSaveBattle.prestigeCount == 0 and freshSaveBattle.gold == 3 and freshSaveBattle.crystals == 0
+    check(freshSaveBattle.prestigeCount == 0 and freshSaveBattle.prestigeMilestone == 0
+        and freshSaveBattle.gold == 3 and freshSaveBattle.crystals == 0
         and freshSaveBattle.equipmentShards == 0 and freshSaveBattle.bestNight == 1 and freshSaveBattle.nextNight == 1
         and freshSaveBattle.prestigePoints == 0 and freshSaveBattle.prestigePointsTotal == 0
         and next(freshSaveBattle.prestigeLevels) == nil and next(freshSaveBattle.skillLevels) == nil,
@@ -389,6 +407,14 @@ function SelfTest.Run()
     check(coinBattle.gold == 10 and #coinBattle.coinPickups > 0, "怪物死亡时金币不得立即入账，必须先生成飞行动画")
     coinBattle:UpdateVFX(2)
     check(coinBattle.gold == 13 and #coinBattle.coinPickups == 0, "金币飞到左侧HUD后才可完成入账")
+
+    local boostedCoinBattle = Battle.New({ gold = 10, nextNight = 1, prestigeCount = 1,
+        prestigeMilestone = 10, prestigeLevels = { p_root = 1 } })
+    boostedCoinBattle:StartNight()
+    boostedCoinBattle:AddGoldPickups(420, 280, 5)
+    boostedCoinBattle:UpdateVFX(2)
+    check(boostedCoinBattle.gold == 16 and closeTo(boostedCoinBattle:GetStats().goldGainBonus, 0.20),
+        "黄金火种必须把怪物掉落的5金币提高到6，并在飞行动画结束后入账")
 
     local migrated = Battle.New({ inventory = { 1, 2 } })
     check(migrated.inventory[1].id == 1000 and migrated.inventory[2].id == 2000, "旧版存档装备编号应自动迁移")

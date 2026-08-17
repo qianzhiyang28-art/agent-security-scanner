@@ -76,6 +76,9 @@ function Battle.New(saveData)
     self.equipment = Equipment.NormalizeEquipped(saveData.equipment)
     self.equipmentShards = math.max(0, math.floor(tonumber(saveData.equipmentShards) or 0))
     self.prestigeCount = rawPrestigeCount
+    local milestoneSource = saveData.prestigeMilestone
+    if milestoneSource == nil and rawPrestigeCount > 0 then milestoneSource = 10 end
+    self.prestigeMilestone = Prestige.GetMilestone(milestoneSource)
     self.prestigePoints = math.max(0, math.floor(tonumber(saveData.prestigePoints) or 0))
     self.prestigePointsTotal = math.max(self.prestigePoints, math.floor(tonumber(saveData.prestigePointsTotal) or self.prestigePoints))
     self.prestigeLevels = copyTable(saveData.prestigeLevels)
@@ -123,6 +126,7 @@ function Battle:ClearTransient()
     self.dragonAssistLife = 0
     self.dragonAssistShotTimer = 0
     self.dragonAssistType = 1
+    self.goldGainRemainder = 0
 end
 
 function Battle:SetArena(x, y, size)
@@ -202,10 +206,11 @@ end
 
 function Battle:ResetProgress(keepPrestige)
     local prestigeCount = keepPrestige and self.prestigeCount or 0
+    local prestigeMilestone = keepPrestige and self.prestigeMilestone or 0
     local prestigePoints = keepPrestige and self.prestigePoints or 0
     local prestigePointsTotal = keepPrestige and self.prestigePointsTotal or 0
     local prestigeLevels = keepPrestige and copyTable(self.prestigeLevels) or {}
-    self.gold = 3 + (keepPrestige and Prestige.GetStartingGold(prestigeLevels) or 0)
+    self.gold = 3 + (keepPrestige and (3 + Prestige.GetStartingGold(prestigeLevels)) or 0)
     self.crystals = 0
     self.equipmentShards = 0
     self.bestNight = 1
@@ -220,6 +225,7 @@ function Battle:ResetProgress(keepPrestige)
     self.inventory = Equipment.NormalizeInventory(nil)
     self.equipment = Equipment.NormalizeEquipped(nil)
     self.prestigeCount = prestigeCount
+    self.prestigeMilestone = prestigeMilestone
     self.prestigePoints = prestigePoints
     self.prestigePointsTotal = prestigePointsTotal
     self.prestigeLevels = prestigeLevels
@@ -248,11 +254,16 @@ function Battle:PerformPrestige()
         return false, reason
     end
     local reward = Prestige.CalculateReward(self.bestNight)
+    local previousMilestone = self.prestigeMilestone
+    self.prestigeMilestone = math.max(self.prestigeMilestone, Prestige.GetMilestone(self.bestNight))
     self.prestigeCount = self.prestigeCount + 1
     self.prestigePoints = self.prestigePoints + reward
     self.prestigePointsTotal = self.prestigePointsTotal + reward
     self:ResetProgress(true)
     self.resultMessage = "转生成功 · 获得 " .. tostring(reward) .. " 转生点"
+    if self.prestigeMilestone > previousMilestone then
+        self.resultMessage = self.resultMessage .. " · 解锁第" .. tostring(self.prestigeMilestone) .. "夜祝福"
+    end
     self.message = self.resultMessage
     self.messageTimer = 2.5
     self:PushEvent("upgrade")
@@ -482,6 +493,11 @@ end
 
 function Battle:AddGoldPickups(x, y, amount)
     amount = math.max(0, math.floor(tonumber(amount) or 0))
+    if amount <= 0 then return end
+    local stats = self:GetStats()
+    local exactAmount = amount * (1 + (stats.goldGainBonus or 0)) + (self.goldGainRemainder or 0)
+    amount = math.floor(exactAmount + 0.000001)
+    self.goldGainRemainder = exactAmount - amount
     if amount <= 0 then return end
     local count = math.min(6, amount)
     local baseValue = math.floor(amount / count)
@@ -1109,7 +1125,9 @@ function Battle:FinishVictory()
         self.nextNight = Config.CAMPAIGN_NIGHT_COUNT
         self.resultMessage = "第 30 晚守卫成功 · 最终之夜已解锁"
     end
-    self.gold = self.gold + (self.night == 1 and 3 or 0)
+    if self.night == 1 then
+        self.gold = self.gold + math.floor(3 * (1 + (stats.goldGainBonus or 0)) + 0.5)
+    end
     self.dirtySave = true
     self:PushEvent("win")
 end

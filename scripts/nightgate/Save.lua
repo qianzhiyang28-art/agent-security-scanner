@@ -16,6 +16,10 @@ local function normalize(data)
     data.finalDifficultyUnlocked = math.max(0, math.floor(tonumber(data.finalDifficultyUnlocked) or 0))
     data.finalDifficultySelected = math.max(0, math.floor(tonumber(data.finalDifficultySelected) or 0))
     data.prestigeCount = rawPrestigeCount
+    local milestoneSource = data.prestigeMilestone
+    if milestoneSource == nil and rawPrestigeCount > 0 then milestoneSource = 10 end
+    local milestone = math.max(0, math.floor(tonumber(milestoneSource) or 0))
+    data.prestigeMilestone = milestone >= 30 and 30 or (milestone >= 20 and 20 or (milestone >= 10 and 10 or 0))
     data.prestigePoints = math.max(0, math.floor(tonumber(data.prestigePoints) or 0))
     data.prestigePointsTotal = math.max(data.prestigePoints, math.floor(tonumber(data.prestigePointsTotal) or data.prestigePoints))
     data.prestigeLevels = type(data.prestigeLevels) == "table" and data.prestigeLevels or {}
@@ -63,6 +67,7 @@ function Save.Store(battle)
         finalDifficultyUnlocked = math.floor(battle.finalDifficultyUnlocked),
         finalDifficultySelected = math.floor(battle.finalDifficultySelected),
         prestigeCount = math.floor(battle.prestigeCount or 0),
+        prestigeMilestone = math.floor(battle.prestigeMilestone or 0),
         prestigePoints = math.floor(battle.prestigePoints or 0),
         prestigePointsTotal = math.floor(battle.prestigePointsTotal or 0),
         prestigeLevels = battle.prestigeLevels,

@@ -102,20 +102,20 @@ Config.CURSOR = {
 -- more breathing room on a touch screen. Later nights use the original pace.
 Config.EARLY_SPAWN_MULTIPLIER = { [1] = 1.25, [2] = 1.16, [3] = 1.08 }
 
--- Recovered verbatim from battle_tbprestige.json. The mobile progression uses
--- these values only as legacy reference; permanent bonuses are now purchased
--- through the repeatable prestige tree in Prestige.lua.
+-- Recovered verbatim from battle_tbprestige.json. The nine original permanent
+-- blessings are awarded in three tiers according to the night reached when
+-- performing a prestige. The repeatable prestige tree remains additional growth.
 Config.PRESTIGE_UNLOCK_NIGHT = 10
 Config.PRESTIGE_BLESSINGS = {
-    { attribute = 64, value = 50, name = "结算金币额外获得", suffix = "%" },
-    { attribute = 65, value = 50, name = "结算晶石额外获得", suffix = "%" },
-    { attribute = 59, value = 2, name = "每晚额外召唤晶石怪", suffix = "" },
-    { attribute = 7, value = 10, name = "城墙闪避", suffix = "%" },
-    { attribute = 30, value = 10, name = "指针造成两次伤害概率", suffix = "%" },
-    { attribute = 28, value = 15, name = "指针作用范围加成", suffix = "%" },
-    { attribute = 34, value = 5, name = "弓箭手进入狂暴状态概率", suffix = "%" },
-    { attribute = 35, value = 50, name = "箭矢对 Boss 增伤", suffix = "%" },
-    { attribute = 66, value = 1, name = "随机召龙助战", suffix = "" },
+    { night = 10, attribute = 64, value = 50, name = "结算金币额外获得", suffix = "%" },
+    { night = 10, attribute = 65, value = 50, name = "结算晶石额外获得", suffix = "%" },
+    { night = 10, attribute = 59, value = 2, name = "每晚额外召唤晶石怪", suffix = "" },
+    { night = 20, attribute = 7, value = 10, name = "城墙闪避", suffix = "%" },
+    { night = 20, attribute = 30, value = 10, name = "指针造成两次伤害概率", suffix = "%" },
+    { night = 20, attribute = 28, value = 15, name = "指针作用范围加成", suffix = "%" },
+    { night = 30, attribute = 34, value = 5, name = "弓箭手进入狂暴状态概率", suffix = "%" },
+    { night = 30, attribute = 35, value = 50, name = "箭矢对 Boss 增伤", suffix = "%" },
+    { night = 30, attribute = 66, value = 1, name = "随机召龙助战", suffix = "" },
 }
 
 -- Original demo monster values (battle_tbmonster.json).

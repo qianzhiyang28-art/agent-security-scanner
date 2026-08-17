@@ -2,9 +2,9 @@ local Prestige = {}
 
 Prestige.Definitions = {
     {
-        id = "p_root", name = "永恒火种", description = "点燃转生技能树。立即补充开局金币，之后每次重生同样生效。",
+        id = "p_root", name = "黄金火种", description = "点燃转生技能树。怪物掉落金币永久提高，金币飞入左侧计数后按加成入账。",
         icon = "image/nightgate/achievements/prestiged_8b334685.png", parents = {}, x = 430, y = 310,
-        costs = { 1 }, values = { 3 }, effect = "startingGold", effectText = "开局金币", suffix = "",
+        costs = { 1 }, values = { 20 }, effect = "goldGainBonus", effectText = "金币获取", suffix = "%",
     },
     {
         id = "p_power", name = "不灭锋芒", description = "所有指针、弓箭手与英雄造成的伤害永久提高。",
@@ -37,9 +37,9 @@ Prestige.Definitions = {
         costs = { 2, 3, 4 }, values = { 2, 2, 2 }, effect = "wallDodge", effectText = "城墙闪避", suffix = "%",
     },
     {
-        id = "p_supply", name = "开拓储备", description = "每轮重生时携带更多金币，立即购买也会补发本轮金币。",
+        id = "p_supply", name = "开拓储备", description = "提高怪物掉落金币的获取量，每级永久增加30%。",
         icon = "image/nightgate/achievements/totalgold_76e38729.png", parents = { "p_root" }, x = 220, y = 500,
-        costs = { 1, 2, 3, 4 }, values = { 5, 5, 5, 5 }, effect = "startingGold", effectText = "开局金币", suffix = "",
+        costs = { 1, 2, 3, 4 }, values = { 30, 30, 30, 30 }, effect = "goldGainBonus", effectText = "金币获取", suffix = "%",
     },
     {
         id = "p_gold", name = "丰收契约", description = "每晚胜利结算时获得更多金币。",
@@ -85,6 +85,14 @@ function Prestige.CalculateReward(bestNight)
     bestNight = math.max(0, math.floor(tonumber(bestNight) or 0))
     if bestNight < 10 then return 0 end
     return 1 + math.floor(bestNight / 5) + math.floor(bestNight / 10)
+end
+
+function Prestige.GetMilestone(night)
+    night = math.max(0, math.floor(tonumber(night) or 0))
+    if night >= 30 then return 30 end
+    if night >= 20 then return 20 end
+    if night >= 10 then return 10 end
+    return 0
 end
 
 function Prestige.GetUnlockReason(levels, definition)
@@ -149,6 +157,7 @@ function Prestige.ApplyStats(stats, levels)
     stats.wallFlat = stats.wallFlat + getEffectTotal(levels, "wallFlat")
     stats.wallDefense = stats.wallDefense + getEffectTotal(levels, "wallDefense")
     stats.wallDodge = stats.wallDodge + getEffectTotal(levels, "wallDodge") / 100
+    stats.goldGainBonus = stats.goldGainBonus + getEffectTotal(levels, "goldGainBonus") / 100
     stats.goldSettlementBonus = stats.goldSettlementBonus + getEffectTotal(levels, "goldSettlementBonus")
     stats.crystalSettlementBonus = stats.crystalSettlementBonus + getEffectTotal(levels, "crystalSettlementBonus")
     stats.cursorRadiusBonus = stats.cursorRadiusBonus + getEffectTotal(levels, "cursorRadiusBonus") / 100
