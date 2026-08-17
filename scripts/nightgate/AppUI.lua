@@ -367,11 +367,43 @@ function AppUI:BuildPrestigePage()
         text = "", position = "absolute", left = p(24), top = p(70), width = p(432), height = p(38),
         fontSize = p(21), fontColor = { 216, 168, 255, 255 }, textAlign = "center",
     }
-    self.prestigeMilestoneLabel = UI.Label {
-        text = "", position = "absolute", left = p(28), top = p(108), width = p(424), height = p(118),
-        fontSize = p(16), fontColor = WHITE, textAlign = "left", whiteSpace = "normal", verticalAlign = "top", lineHeight = 1.2,
+    self.prestigeMilestoneTitle = UI.Label {
+        text = "里程碑祝福", position = "absolute", left = p(28), top = p(104), width = p(424), height = p(28),
+        fontSize = p(18), fontWeight = "bold", fontColor = { 216, 168, 255, 255 }, textAlign = "left",
+        textStroke = { width = p(1), color = { 8, 5, 12, 255 } },
     }
-    self.prestigeConfirmButton = self:ImageButton("执行转生", 72, 260, 336, 70, ORANGE_BUTTON, function()
+    self.prestigeMilestoneRows = {}
+    local milestoneChildren = { self.prestigeMilestoneTitle }
+    local milestoneDetails = {
+        "金币/晶石结算 +50% · 晶石怪 +2",
+        "闪避 +10% · 双击 +10% · 指针范围 +15%",
+        "狂暴 +5% · Boss增伤 +50% · 古龙助战 +1",
+    }
+    for index = 1, 3 do
+        local top = 132 + (index - 1) * 48
+        local status = UI.Label {
+            text = "", position = "absolute", left = p(28), top = p(top), width = p(424), height = p(23),
+            fontSize = p(16), fontWeight = "bold", fontColor = MUTED, textAlign = "left", whiteSpace = "nowrap",
+        }
+        local detail = UI.Label {
+            text = milestoneDetails[index], position = "absolute", left = p(50), top = p(top + 22), width = p(402), height = p(22),
+            fontSize = p(14), fontColor = WHITE, textAlign = "left", whiteSpace = "nowrap",
+        }
+        self.prestigeMilestoneRows[index] = { status = status, detail = detail }
+        milestoneChildren[#milestoneChildren + 1] = status
+        milestoneChildren[#milestoneChildren + 1] = detail
+    end
+    self.prestigeKeepLabel = UI.Label {
+        text = "永久保留：转生点、转生树、里程碑祝福",
+        position = "absolute", left = p(30), top = p(280), width = p(420), height = p(21),
+        fontSize = p(14), fontColor = { 242, 155, 133, 255 }, textAlign = "center", whiteSpace = "nowrap",
+    }
+    self.prestigeResetLabel = UI.Label {
+        text = "重置：普通资源、装备、技能与关卡（基础金币 6）",
+        position = "absolute", left = p(30), top = p(302), width = p(420), height = p(21),
+        fontSize = p(14), fontColor = { 230, 125, 125, 255 }, textAlign = "center", whiteSpace = "nowrap",
+    }
+    self.prestigeConfirmButton = self:ImageButton("执行转生", 72, 326, 336, 60, ORANGE_BUTTON, function()
         if self.prestigeConfirmTimer > 0 then
             local ok, message = self.battle:PerformPrestige()
             self.prestigeConfirmTimer = 0
@@ -383,19 +415,17 @@ function AppUI:BuildPrestigePage()
         end
         self:Refresh(true)
     end)
+    local ritualChildren = { self.prestigeStatusLabel, self.prestigeRitualRewardLabel }
+    for index = 1, #milestoneChildren do
+        ritualChildren[#ritualChildren + 1] = milestoneChildren[index]
+    end
+    ritualChildren[#ritualChildren + 1] = self.prestigeKeepLabel
+    ritualChildren[#ritualChildren + 1] = self.prestigeResetLabel
+    ritualChildren[#ritualChildren + 1] = self.prestigeConfirmButton
     local ritualPanel = UI.Panel {
-        position = "absolute", left = p(1000), top = p(570), width = p(480), height = p(340),
+        position = "absolute", left = p(1000), top = p(550), width = p(480), height = p(400),
         backgroundColor = PANEL, borderColor = BORDER, borderWidth = p(2),
-        children = {
-            self.prestigeStatusLabel, self.prestigeRitualRewardLabel, self.prestigeMilestoneLabel,
-            UI.Label {
-                text = "永久保留：点数、转生树、里程碑祝福\n重置：普通资源、装备、技能与关卡（基础金币6）",
-                position = "absolute", left = p(30), top = p(222), width = p(420), height = p(38),
-                fontSize = p(15), fontColor = { 230, 125, 125, 255 }, textAlign = "center",
-                whiteSpace = "normal", verticalAlign = "top", lineHeight = 1.2,
-            },
-            self.prestigeConfirmButton,
-        },
+        children = ritualChildren,
     }
     self.prestigePage = UI.Panel {
         visible = false, position = "absolute", left = 0, top = p(110), width = p(1520), height = p(970),
@@ -1294,17 +1324,23 @@ function AppUI:RefreshPrestige()
     self.prestigeRitualRewardLabel:SetText("本次获得  " .. tostring(self.battle:GetPrestigeReward()) .. "  转生点")
     local currentMilestone = Prestige.GetMilestone(self.battle.prestigeMilestone)
     local pendingMilestone = Prestige.GetMilestone(self.battle.bestNight)
-    local function milestoneMark(night)
-        if currentMilestone >= night then return "✓" end
-        if pendingMilestone >= night and canPrestige then return "◆" end
-        return "○"
+    local function milestoneState(night)
+        if currentMilestone >= night then
+            return "【已获得】", { 126, 223, 75, 255 }, WHITE
+        end
+        if pendingMilestone >= night and canPrestige then
+            return "【本次结算】", GOLD, { 255, 226, 150, 255 }
+        end
+        return "【尚未达到】", MUTED, { 142, 132, 145, 255 }
     end
-    self.prestigeMilestoneLabel:SetText(table.concat({
-        "永久祝福  ✓已获得  ◆本次转生结算",
-        milestoneMark(10) .. " 第10夜  金币/晶石结算+50% · 晶石怪+2",
-        milestoneMark(20) .. " 第20夜  闪避+10% · 双击+10% · 指针范围+15%",
-        milestoneMark(30) .. " 第30夜  狂暴+5% · Boss增伤+50% · 古龙助战+1",
-    }, "\n"))
+    for index = 1, 3 do
+        local night = index * 10
+        local stateText, stateColor, detailColor = milestoneState(night)
+        local row = self.prestigeMilestoneRows[index]
+        row.status:SetText(stateText .. " 第 " .. tostring(night) .. " 夜")
+        row.status:SetStyle({ fontColor = stateColor })
+        row.detail:SetStyle({ fontColor = detailColor })
+    end
     self.prestigeConfirmButton:SetDisabled(not canPrestige)
     self.prestigeConfirmButton:SetText(self.prestigeConfirmTimer > 0 and "再次确认 · 重置进度" or "执行转生")
 

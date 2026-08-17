@@ -396,6 +396,21 @@ function SelfTest.Run()
     check(Config.HERO_BY_ID[10009].specialSkill.description:find("死亡时爆发", 1, true) ~= nil,
         "花灵寄生花种必须保留死亡爆炸说明")
 
+    local heroVfxBattle = Battle.New({ skillLevels = { ["3_1_1"] = 1 } })
+    heroVfxBattle.enemies = {
+        { id = "test", name = "测试怪", side = 1, x = 420, y = 280, tx = 420, ty = 100, hp = 999, maxHP = 999,
+            speed = 0, wallDamage = 1, attackInterval = 1, attackTimer = 1, wait = 0, reward = 0, crystal = 0,
+            difficulty = 1, size = 30, boss = false, flash = 0, bob = 0, atWall = false, dead = false },
+    }
+    local arcaneHero = Config.HERO_BY_ID[10001]
+    check(heroVfxBattle:ActivateHeroSpecial(1, arcaneHero, heroVfxBattle.enemies[1], 420, 120, heroVfxBattle:GetStats())
+        and #heroVfxBattle.skillEffects == 1 and heroVfxBattle.skillEffects[1].skillId == 2001,
+        "英雄技能触发时必须创建与原作技能编号绑定的独立美术特效")
+    heroVfxBattle:DamageEnemy(heroVfxBattle.enemies[1], 12, Config.COLORS.cursor, false, "cursor")
+    local cursorText = heroVfxBattle.floatingText[#heroVfxBattle.floatingText]
+    check(cursorText.style == "cursor" and cursorText.size >= 23 and cursorText.color[1] >= 250 and cursorText.color[2] >= 240,
+        "指针伤害数字必须比普通伤害更大、更亮并启用粗描边样式")
+
     local coinBattle = Battle.New({ gold = 10, nextNight = 1 })
     coinBattle:StartNight()
     coinBattle.enemies = {

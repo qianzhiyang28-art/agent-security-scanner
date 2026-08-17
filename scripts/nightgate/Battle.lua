@@ -14,6 +14,9 @@ local HERO_SKILL_COLORS = {
     [4] = { 255, 112, 52, 255 },
 }
 
+local CURSOR_DAMAGE_COLOR = { 255, 247, 153, 255 }
+local CURSOR_CRIT_COLOR = { 255, 194, 55, 255 }
+
 local function clamp(value, low, high)
     return math.max(low, math.min(high, value))
 end
@@ -108,6 +111,7 @@ function Battle:ClearTransient()
     self.projectiles = {}
     self.particles = {}
     self.rings = {}
+    self.skillEffects = {}
     self.coinPickups = {}
     self.floatingText = {}
     self.defenderTimers = { 0.1, 0.25, 0.4, 0.55 }
@@ -491,6 +495,21 @@ function Battle:AddRing(x, y, color, radius, speed, life, style)
     self.rings[#self.rings + 1] = { x = x, y = y, color = color, radius = radius or 8, speed = speed or 80, life = life or 0.5, maxLife = life or 0.5, style = style }
 end
 
+function Battle:AddSkillEffect(skillId, x, y, radius, sideIndex)
+    if #self.skillEffects >= 48 then
+        table.remove(self.skillEffects, 1)
+    end
+    local lifeBySkill = {
+        [2002] = 0.48, [2003] = 0.58, [2004] = 0.68,
+        [2005] = 0.62, [2007] = 0.72, [2008] = 0.54, [2009] = 0.64,
+    }
+    local life = lifeBySkill[skillId] or 0.5
+    self.skillEffects[#self.skillEffects + 1] = {
+        skillId = skillId, x = x, y = y, radius = radius or 42,
+        side = sideIndex or 1, age = 0, life = life, maxLife = life,
+    }
+end
+
 function Battle:AddGoldPickups(x, y, amount)
     amount = math.max(0, math.floor(tonumber(amount) or 0))
     if amount <= 0 then return end
@@ -544,11 +563,15 @@ function Battle:UpdateCoinPickups(dt)
     end
 end
 
-function Battle:AddFloatingText(x, y, text, color, size)
+function Battle:AddFloatingText(x, y, text, color, size, style)
     if #self.floatingText >= Config.MAX_FLOATING_TEXT then
         table.remove(self.floatingText, 1)
     end
-    self.floatingText[#self.floatingText + 1] = { x = x, y = y, text = text, color = color, size = size or 13, life = 0.8, maxLife = 0.8 }
+    local life = style == "cursor" and 0.92 or 0.8
+    self.floatingText[#self.floatingText + 1] = {
+        x = x, y = y, text = text, color = color, size = size or 13,
+        style = style, life = life, maxLife = life,
+    }
 end
 
 function Battle:GetWallTarget(sideIndex)
@@ -762,6 +785,7 @@ function Battle:ActivateHeroSpecial(sideIndex, hero, target, x, y, stats)
     local damage = (skill.damage + (stats.heroSkillDamageByAttribute[hero.skillAttribute] or 0)) * stats.damageMultiplier
     local radius = math.max(34, (skill.size or 1) * 22 * (1 + stats.projectileRadiusBonus))
     self:AddFloatingText(target.x, target.y - target.size * 0.85, skill.name, color, 16)
+    self:AddSkillEffect(skill.id, target.x, target.y, radius, sideIndex)
 
     if skill.skillType == 3 or skill.skillType == 5 or skill.skillType == 6
         or skill.skillType == 7 or skill.skillType == 9 or skill.skillType == 10 then
@@ -832,6 +856,7 @@ function Battle:ExplodeSeed(enemy)
     enemy.seedDamage = nil
     local radius = enemy.seedRadius or 52
     local color = HERO_SKILL_COLORS[3]
+    self:AddSkillEffect(2009, enemy.x, enemy.y, radius, enemy.side)
     self:AddRing(enemy.x, enemy.y, color, 8, radius * 2.8, 0.42, "seed")
     self:AddBurst(enemy.x, enemy.y, color, 14, 115)
     for index = 1, #self.enemies do
@@ -842,14 +867,22 @@ function Battle:ExplodeSeed(enemy)
     end
 end
 
-function Battle:DamageEnemy(enemy, amount, color, critical)
+function Battle:DamageEnemy(enemy, amount, color, critical, source)
     if not enemy or enemy.dead then
         return
     end
     enemy.hp = enemy.hp - amount
     enemy.flash = 0.1
     local text = (critical and "暴击 " or "") .. tostring(math.max(1, math.floor(amount + 0.5)))
-    self:AddFloatingText(enemy.x, enemy.y - enemy.size * 0.55, text, color or Config.COLORS.text, critical and 17 or 13)
+    local textColor = color or Config.COLORS.text
+    local textSize = critical and 17 or 13
+    local textStyle = nil
+    if source == "cursor" then
+        textColor = critical and CURSOR_CRIT_COLOR or CURSOR_DAMAGE_COLOR
+        textSize = critical and 29 or 23
+        textStyle = "cursor"
+    end
+    self:AddFloatingText(enemy.x, enemy.y - enemy.size * 0.55, text, textColor, textSize, textStyle)
     if enemy.hp <= 0 then
         enemy.dead = true
         local stats = self:GetStats()
@@ -899,7 +932,7 @@ function Battle:CursorAttack()
         local enemy = self.enemies[index]
         if not enemy.dead and distance(self.cursor.x, self.cursor.y, enemy.x, enemy.y) <= stats.cursorRadius then
             for hitIndex = 1, hitCount do
-                self:DamageEnemy(enemy, damage, Config.COLORS.cursor, critical)
+                self:DamageEnemy(enemy, damage, Config.COLORS.cursor, critical, "cursor")
             end
             didHit = true
         end
@@ -929,7 +962,7 @@ function Battle:RandomCursorAttack()
         end
         local target = candidates[math.random(1, #candidates)]
         self:AddRing(target.x, target.y, Config.COLORS.cursor, 6, 100, 0.3)
-        self:DamageEnemy(target, stats.cursorBase * stats.damageMultiplier, Config.COLORS.cursor, false)
+        self:DamageEnemy(target, stats.cursorBase * stats.damageMultiplier, Config.COLORS.cursor, false, "cursor")
     end
 end
 
@@ -1161,6 +1194,7 @@ function Battle:UpdateProjectiles(dt)
                 end
                 if projectile.special then
                     self:AddRing(target.x, target.y, projectile.color, 6, 120, 0.35, "hero_skill")
+                    self:AddSkillEffect(projectile.skillId, target.x, target.y, math.max(34, (projectile.projectileSize or 1) * 24), projectile.side)
                 end
                 local nextTarget = nil
                 local nextDistance = math.huge
@@ -1274,6 +1308,14 @@ function Battle:UpdateVFX(dt)
             table.remove(self.rings, index)
         else
             ring.radius = ring.radius + ring.speed * dt
+        end
+    end
+    for index = #self.skillEffects, 1, -1 do
+        local effect = self.skillEffects[index]
+        effect.age = effect.age + dt
+        effect.life = effect.life - dt
+        if effect.life <= 0 then
+            table.remove(self.skillEffects, index)
         end
     end
     for index = #self.floatingText, 1, -1 do

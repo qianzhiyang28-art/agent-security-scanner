@@ -88,6 +88,14 @@ function Renderer:LoadImages()
     end
     self:LoadImage("cursor", Config.CURSOR.sprite)
     self:LoadImage("coin", "image/nightgate/currency/asset_632cd9da.png")
+    -- Recovered skill artwork from the shipped demo. These were present in the
+    -- project but the first mobile renderer never loaded them.
+    self:LoadImage("skill:arcane_projectile", "image/nightgate/skills/spell_projectiles_sprite_sheet.png")
+    self:LoadImage("skill:arcane_burst", "image/nightgate/skills/spell_11-sheet.png")
+    self:LoadImage("skill:fire", "image/nightgate/skills/fire_spell_5-sheet.png")
+    self:LoadImage("skill:holy_sword", "image/nightgate/skills/holy_devotion_sword_48x48.png")
+    self:LoadImage("skill:nature", "image/nightgate/skills/nature_forestry_80x176.png")
+    self:LoadImage("skill:seed", "image/nightgate/skills/res_48.png")
     for id, monster in pairs(Config.MONSTERS) do
         self:LoadImage("monster:" .. id, monster.sprite)
     end
@@ -111,6 +119,16 @@ function Renderer:DrawImage(key, x, y, w, h, alpha, tint)
     end
     nvgFill(self.context)
     return true
+end
+
+function Renderer:DrawRotatedImage(key, x, y, w, h, angle, alpha, tint)
+    local ctx = self.context
+    nvgSave(ctx)
+    nvgTranslate(ctx, x, y)
+    nvgRotate(ctx, angle or 0)
+    local drawn = self:DrawImage(key, -w * 0.5, -h * 0.5, w, h, alpha, tint)
+    nvgRestore(ctx)
+    return drawn
 end
 
 function Renderer:DrawOutdoor(width, height)
@@ -241,6 +259,10 @@ function Renderer:DrawEnemies()
         nvgFillColor(ctx, nvgRGBA(0, 0, 0, 90))
         nvgFill(ctx)
         self:DrawImage("monster:" .. enemy.id, enemy.x - size * 0.5, y - size * 0.58, size, size, 1, enemy.flash > 0 and { 255, 180, 180, 255 } or nil)
+        if enemy.seedDamage then
+            local seedPulse = 1 + math.sin(enemy.bob * 1.7) * 0.16
+            self:DrawImage("skill:seed", enemy.x - 7 * seedPulse, y - size * 0.72 - 13, 14 * seedPulse, 14 * seedPulse, 1)
+        end
         if enemy.boss or enemy.hp < enemy.maxHP then
             local width = size * 0.82
             fillRect(ctx, enemy.x - width * 0.5, y - size * 0.64, width, 4, { 18, 15, 20, 220 })
@@ -274,6 +296,16 @@ function Renderer:DrawProjectiles()
         nvgCircle(ctx, projectile.x, projectile.y, (projectile.special and 3.5 or 1.8) * visualScale)
         nvgFillColor(ctx, rgba(projectile.color))
         nvgFill(ctx)
+        if projectile.special then
+            local angle = math.atan(dy, dx)
+            if projectile.skillId == 2001 then
+                self:DrawRotatedImage("skill:arcane_projectile", projectile.x, projectile.y, 30 * visualScale, 19 * visualScale, angle, 1, projectile.color)
+            elseif projectile.skillId == 2006 then
+                self:DrawRotatedImage("skill:holy_sword", projectile.x, projectile.y, 18 * visualScale, 30 * visualScale, angle + math.pi * 0.5, 1, { 255, 232, 119, 255 })
+            elseif projectile.skillId == 2009 then
+                self:DrawRotatedImage("skill:seed", projectile.x, projectile.y, 14 * visualScale, 14 * visualScale, angle, 1)
+            end
+        end
     end
 end
 
@@ -346,16 +378,112 @@ function Renderer:DrawVFX()
         nvgStrokeWidth(ctx, 1.5 + alpha * 2)
         nvgStroke(ctx)
     end
+    self:DrawSkillEffects()
     nvgFontFace(ctx, "nightgate-pixel-bold")
     nvgTextAlign(ctx, NVG_ALIGN_CENTER_VISUAL + NVG_ALIGN_MIDDLE)
     for index = 1, #self.battle.floatingText do
         local item = self.battle.floatingText[index]
         local alpha = item.life / item.maxLife
         nvgFontSize(ctx, item.size)
-        nvgFillColor(ctx, nvgRGBA(0, 0, 0, math.floor(190 * alpha)))
-        nvgText(ctx, item.x + 1, item.y + 1, item.text, nil)
+        local outline = item.style == "cursor" and 2 or 1
+        local shadowAlpha = math.floor((item.style == "cursor" and 235 or 190) * alpha)
+        nvgFillColor(ctx, nvgRGBA(0, 0, 0, shadowAlpha))
+        nvgText(ctx, item.x - outline, item.y, item.text, nil)
+        nvgText(ctx, item.x + outline, item.y, item.text, nil)
+        nvgText(ctx, item.x, item.y - outline, item.text, nil)
+        nvgText(ctx, item.x, item.y + outline, item.text, nil)
+        if item.style == "cursor" then
+            nvgText(ctx, item.x - outline, item.y - outline, item.text, nil)
+            nvgText(ctx, item.x + outline, item.y - outline, item.text, nil)
+            nvgText(ctx, item.x - outline, item.y + outline, item.text, nil)
+            nvgText(ctx, item.x + outline, item.y + outline, item.text, nil)
+        end
         nvgFillColor(ctx, rgba(item.color, alpha))
         nvgText(ctx, item.x, item.y, item.text, nil)
+    end
+end
+
+function Renderer:DrawSkillEffects()
+    local ctx = self.context
+    for index = 1, #self.battle.skillEffects do
+        local effect = self.battle.skillEffects[index]
+        local t = math.max(0, math.min(1, effect.age / effect.maxLife))
+        local alpha = math.max(0, effect.life / effect.maxLife)
+        local radius = effect.radius
+        local skillId = effect.skillId
+
+        if skillId == 2001 then
+            local orbit = radius * (0.2 + t * 0.42)
+            for ray = 1, 4 do
+                local angle = ray * math.pi * 0.5 + t * 2.4
+                local x = effect.x + math.cos(angle) * orbit
+                local y = effect.y + math.sin(angle) * orbit
+                self:DrawRotatedImage("skill:arcane_projectile", x, y, radius * 0.58, radius * 0.36, angle, alpha, { 189, 143, 255, 255 })
+            end
+            self:DrawImage("skill:arcane_burst", effect.x - radius * 0.45, effect.y - radius * 0.45, radius * 0.9, radius * 0.9, alpha * 0.7, { 185, 126, 255, 255 })
+        elseif skillId == 2002 then
+            for slash = 1, 3 do
+                local angle = -0.85 + (slash - 1) * 0.62
+                local offset = (slash - 2) * radius * 0.16
+                local dx = math.cos(angle) * radius * (0.68 + t * 0.22)
+                local dy = math.sin(angle) * radius * (0.68 + t * 0.22)
+                local ox = -math.sin(angle) * offset
+                local oy = math.cos(angle) * offset
+                nvgBeginPath(ctx)
+                nvgMoveTo(ctx, effect.x - dx + ox + 3, effect.y - dy + oy + 4)
+                nvgLineTo(ctx, effect.x + dx + ox + 3, effect.y + dy + oy + 4)
+                nvgStrokeColor(ctx, nvgRGBA(0, 0, 0, math.floor(190 * alpha)))
+                nvgStrokeWidth(ctx, 8)
+                nvgStroke(ctx)
+                nvgBeginPath(ctx)
+                nvgMoveTo(ctx, effect.x - dx + ox, effect.y - dy + oy)
+                nvgLineTo(ctx, effect.x + dx + ox, effect.y + dy + oy)
+                nvgStrokeColor(ctx, nvgRGBA(196, 139, 255, math.floor(255 * alpha)))
+                nvgStrokeWidth(ctx, 4)
+                nvgStroke(ctx)
+            end
+        elseif skillId == 2003 then
+            local size = radius * (1.0 + math.sin(t * math.pi) * 0.35)
+            self:DrawRotatedImage("skill:fire", effect.x, effect.y, size, size, t * 2.2, alpha, { 255, 168, 71, 255 })
+        elseif skillId == 2004 then
+            nvgBeginPath(ctx)
+            nvgCircle(ctx, effect.x, effect.y, radius * (0.55 + t * 0.35))
+            nvgFillPaint(ctx, nvgRadialGradient(ctx, effect.x, effect.y, 2, radius, nvgRGBA(255, 244, 168, math.floor(95 * alpha)), nvgRGBA(255, 192, 53, 0)))
+            nvgFill(ctx)
+        elseif skillId == 2005 then
+            local fall = (1 - t) * radius * 1.15
+            self:DrawRotatedImage("skill:holy_sword", effect.x, effect.y - fall - radius * 0.16, radius * 0.48, radius * 0.86, 0, alpha, { 255, 226, 107, 255 })
+            nvgBeginPath(ctx)
+            nvgCircle(ctx, effect.x, effect.y, radius * (0.24 + t * 0.38))
+            nvgStrokeColor(ctx, nvgRGBA(255, 232, 137, math.floor(230 * alpha)))
+            nvgStrokeWidth(ctx, 3)
+            nvgStroke(ctx)
+        elseif skillId == 2006 then
+            self:DrawRotatedImage("skill:holy_sword", effect.x, effect.y, radius * 0.44, radius * 0.78, t * 0.7, alpha, { 255, 238, 150, 255 })
+        elseif skillId == 2007 then
+            local height = radius * (1.25 + t * 0.55)
+            self:DrawImage("skill:nature", effect.x - height * 0.23, effect.y - height * 0.76, height * 0.46, height, alpha, { 151, 231, 112, 255 })
+        elseif skillId == 2008 then
+            local size = radius * (1.08 + math.sin(t * math.pi) * 0.35)
+            self:DrawRotatedImage("skill:fire", effect.x, effect.y, size, size, -0.4 + t * 1.7, alpha, { 255, 106, 37, 255 })
+            for claw = -1, 1 do
+                local ox = claw * radius * 0.2
+                nvgBeginPath(ctx)
+                nvgMoveTo(ctx, effect.x - radius * 0.42 + ox, effect.y + radius * 0.34)
+                nvgLineTo(ctx, effect.x + radius * 0.36 + ox, effect.y - radius * 0.42)
+                nvgStrokeColor(ctx, nvgRGBA(255, 209, 82, math.floor(230 * alpha)))
+                nvgStrokeWidth(ctx, 3)
+                nvgStroke(ctx)
+            end
+        elseif skillId == 2009 then
+            local pulse = 1 + math.sin(t * math.pi) * 0.45
+            self:DrawImage("skill:seed", effect.x - radius * 0.2 * pulse, effect.y - radius * 0.2 * pulse, radius * 0.4 * pulse, radius * 0.4 * pulse, alpha)
+            nvgBeginPath(ctx)
+            nvgCircle(ctx, effect.x, effect.y, radius * (0.25 + t * 0.65))
+            nvgStrokeColor(ctx, nvgRGBA(110, 226, 106, math.floor(230 * alpha)))
+            nvgStrokeWidth(ctx, 3)
+            nvgStroke(ctx)
+        end
     end
 end
 
