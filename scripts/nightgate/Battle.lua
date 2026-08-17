@@ -1,6 +1,7 @@
 local Config = require("nightgate.Config")
 local Skills = require("nightgate.Skills")
 local Equipment = require("nightgate.Equipment")
+local Prestige = require("nightgate.Prestige")
 local WallData = require("nightgate.OriginalWallData")
 
 local Battle = {}
@@ -58,6 +59,8 @@ end
 function Battle.New(saveData)
     local self = setmetatable({}, Battle)
     saveData = type(saveData) == "table" and saveData or {}
+    local rawPrestigeCount = math.max(0, math.floor(tonumber(saveData.prestigeCount) or 0))
+    local legacyPrestige = rawPrestigeCount > 0 and saveData.prestigePoints == nil and saveData.prestigeLevels == nil
     self.gold = saveData.gold or 3
     self.crystals = saveData.crystals or 0
     self.bestNight = saveData.bestNight or 1
@@ -72,7 +75,16 @@ function Battle.New(saveData)
     self.inventory = Equipment.NormalizeInventory(saveData.inventory)
     self.equipment = Equipment.NormalizeEquipped(saveData.equipment)
     self.equipmentShards = math.max(0, math.floor(tonumber(saveData.equipmentShards) or 0))
-    self.prestigeCount = math.max(0, math.min(1, math.floor(tonumber(saveData.prestigeCount) or 0)))
+    self.prestigeCount = rawPrestigeCount
+    self.prestigePoints = math.max(0, math.floor(tonumber(saveData.prestigePoints) or 0))
+    self.prestigePointsTotal = math.max(self.prestigePoints, math.floor(tonumber(saveData.prestigePointsTotal) or self.prestigePoints))
+    self.prestigeLevels = copyTable(saveData.prestigeLevels)
+    if legacyPrestige then
+        self.prestigeLevels.p_root = math.max(1, Prestige.GetLevel(self.prestigeLevels, "p_root"))
+        self.prestigePoints = math.max(self.prestigePoints, 5)
+        self.prestigePointsTotal = math.max(self.prestigePointsTotal, 6)
+        self.gold = math.max(self.gold, 6)
+    end
     self.speed = Config.GAME_TIME_SCALE
     self.events = {}
     self.dirtySave = false
@@ -182,9 +194,6 @@ function Battle:IsFinalNightUnlocked()
 end
 
 function Battle:CanPrestige()
-    if self.prestigeCount > 0 then
-        return false, "已经完成过转生"
-    end
     if self.bestNight < Config.PRESTIGE_UNLOCK_NIGHT then
         return false, "完成第 " .. tostring(Config.PRESTIGE_UNLOCK_NIGHT) .. " 晚后可转生"
     end
@@ -193,7 +202,10 @@ end
 
 function Battle:ResetProgress(keepPrestige)
     local prestigeCount = keepPrestige and self.prestigeCount or 0
-    self.gold = keepPrestige and 0 or 3
+    local prestigePoints = keepPrestige and self.prestigePoints or 0
+    local prestigePointsTotal = keepPrestige and self.prestigePointsTotal or 0
+    local prestigeLevels = keepPrestige and copyTable(self.prestigeLevels) or {}
+    self.gold = 3 + (keepPrestige and Prestige.GetStartingGold(prestigeLevels) or 0)
     self.crystals = 0
     self.equipmentShards = 0
     self.bestNight = 1
@@ -208,6 +220,9 @@ function Battle:ResetProgress(keepPrestige)
     self.inventory = Equipment.NormalizeInventory(nil)
     self.equipment = Equipment.NormalizeEquipped(nil)
     self.prestigeCount = prestigeCount
+    self.prestigePoints = prestigePoints
+    self.prestigePointsTotal = prestigePointsTotal
+    self.prestigeLevels = prestigeLevels
     self.speed = Config.GAME_TIME_SCALE
     self.state = "home"
     self.activeMode = "campaign"
@@ -232,13 +247,28 @@ function Battle:PerformPrestige()
     if not canPrestige then
         return false, reason
     end
-    self.prestigeCount = 1
+    local reward = Prestige.CalculateReward(self.bestNight)
+    self.prestigeCount = self.prestigeCount + 1
+    self.prestigePoints = self.prestigePoints + reward
+    self.prestigePointsTotal = self.prestigePointsTotal + reward
     self:ResetProgress(true)
-    self.resultMessage = "已转生 · 永恒恩典生效"
+    self.resultMessage = "转生成功 · 获得 " .. tostring(reward) .. " 转生点"
     self.message = self.resultMessage
     self.messageTimer = 2.5
     self:PushEvent("upgrade")
     return true, self.resultMessage
+end
+
+function Battle:GetPrestigeReward()
+    return Prestige.CalculateReward(self.bestNight)
+end
+
+function Battle:TryPrestigeUpgrade(id)
+    local ok, message = Prestige.TryUpgrade(self, id)
+    self.message = message
+    self.messageTimer = 1.8
+    if ok then self:PushEvent("upgrade") end
+    return ok, message
 end
 
 function Battle:GetUnlockedHeroes()

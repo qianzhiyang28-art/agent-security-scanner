@@ -2,6 +2,7 @@ local Battle = require("nightgate.Battle")
 local Config = require("nightgate.Config")
 local Equipment = require("nightgate.Equipment")
 local Skills = require("nightgate.Skills")
+local Prestige = require("nightgate.Prestige")
 local UIData = require("nightgate.OriginalUIData")
 local MapData = require("nightgate.OriginalMapData")
 local WallData = require("nightgate.OriginalWallData")
@@ -231,25 +232,59 @@ function SelfTest.Run()
         quickDamageLevel = 3, quickWallLevel = 2, skillLevels = { ["1_1_1"] = 1 },
         inventory = { { id = 1000 } },
     })
+    check(Prestige.CalculateReward(10) == 4 and Prestige.CalculateReward(20) == 7
+        and Prestige.CalculateReward(30) == 10, "转生点必须随本轮坚持夜数单调提高")
     check(prestigeBattle:CanPrestige(), "完成第10夜后必须满足转生条件")
     check(prestigeBattle:PerformPrestige(), "满足条件时必须可以执行转生")
     check(prestigeBattle.prestigeCount == 1 and prestigeBattle:IsFinalNightUnlocked(), "转生后必须永久记录状态并解锁最终之夜")
-    check(prestigeBattle.gold == 0 and prestigeBattle.crystals == 0 and prestigeBattle.equipmentShards == 0
+    check(prestigeBattle.prestigePoints == 4 and prestigeBattle.prestigePointsTotal == 4,
+        "完成第10夜转生必须获得4点可消费转生点")
+    check(prestigeBattle.gold == 3 and prestigeBattle.crystals == 0 and prestigeBattle.equipmentShards == 0
         and #prestigeBattle.inventory == 0 and next(prestigeBattle.skillLevels) == nil
         and prestigeBattle.quickDamageLevel == 0 and prestigeBattle.quickWallLevel == 0 and prestigeBattle.nextNight == 1,
-        "转生必须献祭货币、装备、技能树和快速升级并返回第1夜")
-    local prestigeStats = prestigeBattle:GetStats()
-    check(prestigeStats.goldSettlementBonus == 50 and prestigeStats.crystalSettlementBonus == 50
-        and prestigeStats.extraCrystalMonsters == 2 and closeTo(prestigeStats.wallDodge, 0.1)
-        and closeTo(prestigeStats.cursorDoubleChance, 0.1) and closeTo(prestigeStats.cursorRadiusBonus, 0.15)
-        and closeTo(prestigeStats.archerBerserkChance, 0.05) and closeTo(prestigeStats.archerBossBonus, 0.5)
-        and prestigeStats.dragonAssist == 1, "转生后九项永恒恩典必须全部进入战斗属性")
+        "转生必须重置普通成长但至少恢复新档基础金币，避免第一夜卡死")
+    check(prestigeBattle:TryUpgrade("0_0_0"), "转生后基础金币必须足够重新点亮普通技能树根节点")
 
-    local freshSaveBattle = Battle.New({ prestigeCount = 1, gold = 99, crystals = 8, equipmentShards = 4, bestNight = 20, skillLevels = { ["1_1_1"] = 2 } })
+    local function prestigeRevealedCount(levels)
+        local count = 0
+        for index = 1, #Prestige.Definitions do
+            if Prestige.IsRevealed(levels, Prestige.Definitions[index]) then count = count + 1 end
+        end
+        return count
+    end
+    check(prestigeRevealedCount(prestigeBattle.prestigeLevels) == 1,
+        "转生技能树初始只能显示中央永恒火种")
+    check(prestigeBattle:TryPrestigeUpgrade("p_root") and prestigeBattle.prestigePoints == 3 and prestigeBattle.gold == 3,
+        "点亮永恒火种必须消耗1转生点并立即补发3开局金币")
+    check(prestigeRevealedCount(prestigeBattle.prestigeLevels) == 5,
+        "点亮转生树中央节点后只能显示四条第一层分支")
+    check(prestigeBattle:TryPrestigeUpgrade("p_power") and prestigeBattle:TryPrestigeUpgrade("p_wall"),
+        "转生点必须可以点亮伤害与城墙两条永久分支")
+    local prestigeStats = prestigeBattle:GetStats()
+    check(closeTo(prestigeStats.damageMultiplier, 1.08) and prestigeStats.wallMax == 130,
+        "已点亮的转生伤害与城墙节点必须进入战斗属性")
+    prestigeBattle.bestNight = 20
+    check(prestigeBattle:CanPrestige() and prestigeBattle:PerformPrestige(), "达到条件后必须允许重复转生")
+    check(prestigeBattle.prestigeCount == 2 and prestigeBattle.prestigePoints == 8
+        and prestigeBattle.prestigePointsTotal == 11 and prestigeBattle.gold == 6,
+        "第二次转生必须累加夜数奖励并保留永恒火种的开局金币")
+    check(Prestige.GetLevel(prestigeBattle.prestigeLevels, "p_power") == 1
+        and closeTo(prestigeBattle:GetStats().damageMultiplier, 1.08), "重复转生不得清除已点亮的转生技能")
+
+    local legacyPrestige = Battle.New({ prestigeCount = 1, gold = 0 })
+    check(legacyPrestige.prestigePoints == 5 and Prestige.GetLevel(legacyPrestige.prestigeLevels, "p_root") == 1
+        and legacyPrestige.gold == 6, "旧版已转生存档必须迁移补偿点数、中央节点与开局金币")
+
+    local freshSaveBattle = Battle.New({
+        prestigeCount = 2, prestigePoints = 9, prestigePointsTotal = 15, prestigeLevels = { p_root = 1, p_power = 2 },
+        gold = 99, crystals = 8, equipmentShards = 4, bestNight = 20, skillLevels = { ["1_1_1"] = 2 },
+    })
     freshSaveBattle:StartNewSave()
     check(freshSaveBattle.prestigeCount == 0 and freshSaveBattle.gold == 3 and freshSaveBattle.crystals == 0
         and freshSaveBattle.equipmentShards == 0 and freshSaveBattle.bestNight == 1 and freshSaveBattle.nextNight == 1
-        and next(freshSaveBattle.skillLevels) == nil, "新游戏必须建立完全独立的新存档并清除转生状态")
+        and freshSaveBattle.prestigePoints == 0 and freshSaveBattle.prestigePointsTotal == 0
+        and next(freshSaveBattle.prestigeLevels) == nil and next(freshSaveBattle.skillLevels) == nil,
+        "新游戏必须建立完全独立的新存档并清除全部转生状态")
 
     local finalBattle = Battle.New({ prestigeCount = 1, finalDifficultyUnlocked = 1, finalDifficultySelected = 1 })
     check(finalBattle:StartFinalNight(1), "已解锁的最终之夜难度必须可进入")

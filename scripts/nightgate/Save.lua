@@ -4,6 +4,8 @@ local FILE_NAME = "nightgate_mobile_save.json"
 
 local function normalize(data)
     data = type(data) == "table" and data or {}
+    local rawPrestigeCount = math.max(0, math.floor(tonumber(data.prestigeCount) or 0))
+    local legacyPrestige = rawPrestigeCount > 0 and data.prestigePoints == nil and data.prestigeLevels == nil
     data.gold = math.max(0, math.floor(tonumber(data.gold) or 3))
     data.crystals = math.max(0, math.floor(tonumber(data.crystals) or 0))
     data.bestNight = math.max(1, math.floor(tonumber(data.bestNight) or 1))
@@ -13,7 +15,16 @@ local function normalize(data)
     data.equipmentShards = math.max(0, math.floor(tonumber(data.equipmentShards) or 0))
     data.finalDifficultyUnlocked = math.max(0, math.floor(tonumber(data.finalDifficultyUnlocked) or 0))
     data.finalDifficultySelected = math.max(0, math.floor(tonumber(data.finalDifficultySelected) or 0))
-    data.prestigeCount = math.max(0, math.min(1, math.floor(tonumber(data.prestigeCount) or 0)))
+    data.prestigeCount = rawPrestigeCount
+    data.prestigePoints = math.max(0, math.floor(tonumber(data.prestigePoints) or 0))
+    data.prestigePointsTotal = math.max(data.prestigePoints, math.floor(tonumber(data.prestigePointsTotal) or data.prestigePoints))
+    data.prestigeLevels = type(data.prestigeLevels) == "table" and data.prestigeLevels or {}
+    if legacyPrestige then
+        data.prestigeLevels.p_root = math.max(1, math.floor(tonumber(data.prestigeLevels.p_root) or 0))
+        data.prestigePoints = math.max(data.prestigePoints, 5)
+        data.prestigePointsTotal = math.max(data.prestigePointsTotal, 6)
+        data.gold = math.max(data.gold, 6)
+    end
     data.selectedArchers = type(data.selectedArchers) == "table" and data.selectedArchers or {}
     data.selectedHeroes = type(data.selectedHeroes) == "table" and data.selectedHeroes or {}
     data.skillLevels = type(data.skillLevels) == "table" and data.skillLevels or {}
@@ -52,6 +63,9 @@ function Save.Store(battle)
         finalDifficultyUnlocked = math.floor(battle.finalDifficultyUnlocked),
         finalDifficultySelected = math.floor(battle.finalDifficultySelected),
         prestigeCount = math.floor(battle.prestigeCount or 0),
+        prestigePoints = math.floor(battle.prestigePoints or 0),
+        prestigePointsTotal = math.floor(battle.prestigePointsTotal or 0),
+        prestigeLevels = battle.prestigeLevels,
         selectedArchers = battle.selectedArchers,
         selectedHeroes = battle.selectedHeroes,
         skillLevels = battle.skillLevels,

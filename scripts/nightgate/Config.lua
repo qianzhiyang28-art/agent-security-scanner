@@ -102,8 +102,9 @@ Config.CURSOR = {
 -- more breathing room on a touch screen. Later nights use the original pace.
 Config.EARLY_SPAWN_MULTIPLIER = { [1] = 1.25, [2] = 1.16, [3] = 1.08 }
 
--- Recovered verbatim from battle_tbprestige.json. Rebirth is a one-time demo
--- ritual after Night 10; the listed attributes are permanent Eternal Grace.
+-- Recovered verbatim from battle_tbprestige.json. The mobile progression uses
+-- these values only as legacy reference; permanent bonuses are now purchased
+-- through the repeatable prestige tree in Prestige.lua.
 Config.PRESTIGE_UNLOCK_NIGHT = 10
 Config.PRESTIGE_BLESSINGS = {
     { attribute = 64, value = 50, name = "结算金币额外获得", suffix = "%" },

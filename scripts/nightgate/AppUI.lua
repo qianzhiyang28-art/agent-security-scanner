@@ -2,6 +2,7 @@ local UI = require("urhox-libs/UI")
 local Config = require("nightgate.Config")
 local Skills = require("nightgate.Skills")
 local Equipment = require("nightgate.Equipment")
+local Prestige = require("nightgate.Prestige")
 local UIData = require("nightgate.OriginalUIData")
 local SkillCanvas = require("nightgate.SkillCanvas")
 local AnimatedButton = require("nightgate.AnimatedButton")
@@ -96,6 +97,8 @@ function AppUI.New(battle)
     self.prestigeConfirmTimer = 0
     self.difficultySelected = battle.finalDifficultySelected or 0
     self.skillNodes = {}
+    self.prestigeNodes = {}
+    self.selectedPrestigeSkill = "p_root"
     self.characterRows = {}
     self.inventoryButtons = {}
     self:Build()
@@ -288,16 +291,83 @@ end
 
 function AppUI:BuildPrestigePage()
     local p = function(v) return self:P(v) end
-    local blessingLines = {}
-    for index = 1, #Config.PRESTIGE_BLESSINGS do
-        local blessing = Config.PRESTIGE_BLESSINGS[index]
-        blessingLines[#blessingLines + 1] = "◆ " .. blessing.name .. "  +" .. tostring(blessing.value) .. blessing.suffix
+    local nodeSize = 78
+    for index = 1, #Prestige.Definitions do
+        local definition = Prestige.Definitions[index]
+        self.prestigeNodes[#self.prestigeNodes + 1] = {
+            id = definition.id, definition = definition, icon = definition.icon, parents = definition.parents,
+            x = p(definition.x), y = p(definition.y), size = p(nodeSize), state = "locked", level = 0,
+            revealed = #definition.parents == 0,
+        }
     end
-    self.prestigeStatusLabel = UI.Label {
-        text = "", position = "absolute", left = p(600), top = p(151), width = p(520), height = p(52),
-        fontSize = p(24), fontWeight = "bold", fontColor = GOLD, textAlign = "center",
+
+    self.prestigePointLabel = UI.Label {
+        text = "", position = "absolute", left = p(38), top = p(23), width = p(650), height = p(58),
+        fontSize = p(30), fontWeight = "bold", fontColor = { 216, 168, 255, 255 },
     }
-    self.prestigeConfirmButton = self:ImageButton("执行转生", 682, 785, 360, 78, ORANGE_BUTTON, function()
+    self.prestigeRewardLabel = UI.Label {
+        text = "", position = "absolute", left = p(760), top = p(27), width = p(700), height = p(50),
+        fontSize = p(23), fontColor = GOLD, textAlign = "right",
+    }
+    self.prestigeCanvas = SkillCanvas {
+        position = "absolute", left = p(35), top = p(100), width = p(930), height = p(820),
+        nodes = self.prestigeNodes, minPanX = p(-80), maxPanX = p(80), minPanY = p(-60), maxPanY = p(60),
+        onNodeHover = function(node)
+            if node then
+                self.selectedPrestigeSkill = node.id
+                self:RefreshPrestige()
+            end
+        end,
+        onNodeClick = function(node)
+            self.selectedPrestigeSkill = node.id
+            self:RefreshPrestige()
+        end,
+    }
+
+    self.prestigeDetailTitle = UI.Label {
+        text = "永恒火种", position = "absolute", left = p(28), top = p(24), width = p(424), height = p(48),
+        fontSize = p(30), fontWeight = "bold", fontColor = WHITE, textAlign = "center",
+    }
+    self.prestigeDetailLevel = UI.Label {
+        text = "", position = "absolute", left = p(30), top = p(76), width = p(420), height = p(34),
+        fontSize = p(20), fontColor = { 205, 188, 222, 255 }, textAlign = "center",
+    }
+    self.prestigeDetailDescription = UI.Label {
+        text = "", position = "absolute", left = p(36), top = p(126), width = p(408), height = p(110),
+        fontSize = p(21), fontColor = WHITE, textAlign = "center", whiteSpace = "normal", verticalAlign = "top", lineHeight = 1.2,
+    }
+    self.prestigeDetailEffect = UI.Label {
+        text = "", position = "absolute", left = p(36), top = p(242), width = p(408), height = p(55),
+        fontSize = p(23), fontWeight = "bold", fontColor = { 126, 223, 75, 255 }, textAlign = "center",
+    }
+    self.prestigeDetailCost = UI.Label {
+        text = "", position = "absolute", left = p(36), top = p(302), width = p(408), height = p(42),
+        fontSize = p(20), fontColor = GOLD, textAlign = "center",
+    }
+    self.prestigeUpgradeButton = self:ImageButton("点亮节点", 105, 356, 270, 70, VIOLET_BUTTON, function()
+        if not self.selectedPrestigeSkill then return end
+        local ok = self.battle:TryPrestigeUpgrade(self.selectedPrestigeSkill)
+        if ok then Save.Store(self.battle) end
+        self:Refresh(true)
+    end)
+    local detailPanel = UI.Panel {
+        position = "absolute", left = p(1000), top = p(100), width = p(480), height = p(450),
+        backgroundColor = PANEL, borderColor = BORDER, borderWidth = p(2),
+        children = {
+            self.prestigeDetailTitle, self.prestigeDetailLevel, self.prestigeDetailDescription,
+            self.prestigeDetailEffect, self.prestigeDetailCost, self.prestigeUpgradeButton,
+        },
+    }
+
+    self.prestigeStatusLabel = UI.Label {
+        text = "", position = "absolute", left = p(24), top = p(22), width = p(432), height = p(42),
+        fontSize = p(23), fontWeight = "bold", fontColor = GOLD, textAlign = "center",
+    }
+    self.prestigeRitualRewardLabel = UI.Label {
+        text = "", position = "absolute", left = p(24), top = p(70), width = p(432), height = p(38),
+        fontSize = p(21), fontColor = { 216, 168, 255, 255 }, textAlign = "center",
+    }
+    self.prestigeConfirmButton = self:ImageButton("执行转生", 72, 198, 336, 70, ORANGE_BUTTON, function()
         if self.prestigeConfirmTimer > 0 then
             local ok, message = self.battle:PerformPrestige()
             self.prestigeConfirmTimer = 0
@@ -309,33 +379,25 @@ function AppUI:BuildPrestigePage()
         end
         self:Refresh(true)
     end)
+    local ritualPanel = UI.Panel {
+        position = "absolute", left = p(1000), top = p(585), width = p(480), height = p(302),
+        backgroundColor = PANEL, borderColor = BORDER, borderWidth = p(2),
+        children = {
+            self.prestigeStatusLabel, self.prestigeRitualRewardLabel,
+            UI.Label {
+                text = "永久保留：转生点与转生技能树\n重置：金币、晶石、装备、普通技能树与关卡进度",
+                position = "absolute", left = p(30), top = p(116), width = p(420), height = p(72),
+                fontSize = p(18), fontColor = { 230, 125, 125, 255 }, textAlign = "center",
+                whiteSpace = "normal", verticalAlign = "top", lineHeight = 1.2,
+            },
+            self.prestigeConfirmButton,
+        },
+    }
     self.prestigePage = UI.Panel {
         visible = false, position = "absolute", left = 0, top = p(110), width = p(1520), height = p(970),
         backgroundColor = DARK,
         children = {
-            UI.Panel {
-                position = "absolute", left = p(242), top = p(72), width = p(1040), height = p(820),
-                backgroundImage = "image/nightgate/ui/frame_square_256.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT,
-            },
-            UI.Label { text = "转生仪式", position = "absolute", left = p(570), top = p(94), width = p(390), height = p(62), fontSize = p(42), fontWeight = "bold", fontColor = WHITE, textAlign = "center" },
-            self.prestigeStatusLabel,
-            UI.Panel { position = "absolute", left = p(345), top = p(226), width = p(140), height = p(140), backgroundImage = "image/nightgate/achievements/prestiged_8b334685.png", backgroundFit = "contain", backgroundColor = TRANSPARENT },
-            UI.Label {
-                text = "执行转生仪式，献祭当前进度，\n换取永恒恩典并解锁最终之夜。",
-                position = "absolute", left = p(520), top = p(225), width = p(650), height = p(120),
-                fontSize = p(25), fontColor = WHITE, textAlign = "center",
-            },
-            UI.Label { text = "永恒恩典", position = "absolute", left = p(360), top = p(390), width = p(350), height = p(48), fontSize = p(30), fontWeight = "bold", fontColor = { 216, 168, 255, 255 } },
-            UI.Label {
-                text = table.concat(blessingLines, "\n"), position = "absolute", left = p(360), top = p(450), width = p(805), height = p(250),
-                fontSize = p(21), fontColor = { 205, 188, 222, 255 },
-            },
-            UI.Label {
-                text = "献祭代价：失去所有金币、装备、装备碎片、晶石、技能树与快速升级进度，返回第 1 晚。",
-                position = "absolute", left = p(335), top = p(715), width = p(855), height = p(55),
-                fontSize = p(20), fontColor = { 230, 96, 96, 255 }, textAlign = "center",
-            },
-            self.prestigeConfirmButton,
+            self.prestigePointLabel, self.prestigeRewardLabel, self.prestigeCanvas, detailPanel, ritualPanel,
         },
     }
     return self.prestigePage
@@ -1206,16 +1268,56 @@ end
 
 function AppUI:RefreshPrestige()
     if not self.prestigePage then return end
-    local canPrestige, reason = self.battle:CanPrestige()
-    if self.battle.prestigeCount > 0 then
-        self.prestigeStatusLabel:SetText("已转生 · 永恒恩典永久生效 · 最终之夜已解锁")
-    elseif canPrestige then
-        self.prestigeStatusLabel:SetText("转生条件已满足")
-    else
-        self.prestigeStatusLabel:SetText(reason or "尚未满足转生条件")
+    local levels = self.battle.prestigeLevels or {}
+    for index = 1, #self.prestigeNodes do
+        local node = self.prestigeNodes[index]
+        node.level = Prestige.GetLevel(levels, node.id)
+        node.state = Prestige.GetNodeState(levels, node.definition)
+        node.revealed = Prestige.IsRevealed(levels, node.definition)
     end
+    self.prestigeCanvas:SetNodes(self.prestigeNodes)
+    self.prestigeCanvas:SetSelected(self.selectedPrestigeSkill)
+
+    self.prestigePointLabel:SetText("转生点  " .. tostring(self.battle.prestigePoints)
+        .. "    累计  " .. tostring(self.battle.prestigePointsTotal))
+    self.prestigeRewardLabel:SetText("本轮最高第 " .. tostring(self.battle.bestNight)
+        .. " 晚 · 转生可获 " .. tostring(self.battle:GetPrestigeReward()) .. " 点")
+
+    local canPrestige, reason = self.battle:CanPrestige()
+    self.prestigeStatusLabel:SetText(canPrestige
+        and ("可执行第 " .. tostring(self.battle.prestigeCount + 1) .. " 次转生")
+        or (reason or "尚未满足转生条件"))
+    self.prestigeRitualRewardLabel:SetText("本次获得  " .. tostring(self.battle:GetPrestigeReward()) .. "  转生点")
     self.prestigeConfirmButton:SetDisabled(not canPrestige)
-    self.prestigeConfirmButton:SetText(self.prestigeConfirmTimer > 0 and "再次确认转生" or (self.battle.prestigeCount > 0 and "已转生" or "执行转生"))
+    self.prestigeConfirmButton:SetText(self.prestigeConfirmTimer > 0 and "再次确认 · 重置进度" or "执行转生")
+
+    local definition = Prestige.GetDefinition(self.selectedPrestigeSkill) or Prestige.GetDefinition("p_root")
+    self.selectedPrestigeSkill = definition.id
+    local level = Prestige.GetLevel(levels, definition.id)
+    local maxLevel = #definition.costs
+    local nextCost = Prestige.GetCost(levels, definition.id)
+    local unlockReason = Prestige.GetUnlockReason(levels, definition)
+    local totalValue = 0
+    for valueIndex = 1, math.min(level, #definition.values) do
+        totalValue = totalValue + (tonumber(definition.values[valueIndex]) or 0)
+    end
+    self.prestigeDetailTitle:SetText(definition.name)
+    self.prestigeDetailLevel:SetText("等级  " .. tostring(level) .. " / " .. tostring(maxLevel))
+    self.prestigeDetailDescription:SetText(definition.description)
+    if nextCost then
+        self.prestigeDetailEffect:SetText("下一等级：" .. Prestige.GetEffectText(definition, level + 1))
+    else
+        self.prestigeDetailEffect:SetText("满级效果：" .. definition.effectText .. " +" .. tostring(totalValue) .. (definition.suffix or ""))
+    end
+    if unlockReason then
+        self.prestigeDetailCost:SetText(unlockReason)
+    elseif nextCost then
+        self.prestigeDetailCost:SetText("消耗 " .. tostring(nextCost) .. " 转生点")
+    else
+        self.prestigeDetailCost:SetText("该节点已经满级")
+    end
+    self.prestigeUpgradeButton:SetDisabled(unlockReason ~= nil or nextCost == nil or self.battle.prestigePoints < (nextCost or 0))
+    self.prestigeUpgradeButton:SetText(nextCost and "点亮节点" or "已满级")
 end
 
 function AppUI:Refresh(force)

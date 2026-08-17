@@ -1,5 +1,6 @@
 local Config = require("nightgate.Config")
 local OriginalData = require("nightgate.OriginalData")
+local Prestige = require("nightgate.Prestige")
 
 local Skills = {}
 
@@ -368,12 +369,7 @@ function Skills.GetStats(battle)
             addAttribute(stats, definition.attribute, definition.values[valueIndex])
         end
     end
-    if math.floor(tonumber(battle.prestigeCount) or 0) > 0 then
-        for index = 1, #Config.PRESTIGE_BLESSINGS do
-            local blessing = Config.PRESTIGE_BLESSINGS[index]
-            addAttribute(stats, blessing.attribute, blessing.value)
-        end
-    end
+    Prestige.ApplyStats(stats, battle.prestigeLevels or {})
     stats.unlockedHeroes = Skills.GetUnlockedHeroes(levels)
     stats.archerCount = math.max(0, math.floor(stats.archerCount + 0.5))
     stats.archerUnlocked = stats.archerCount > 0
