@@ -1086,7 +1086,14 @@ function AppUI:BuildResultModal()
         self.resultDropCells[index] = { root = root, border = border, icon = icon }
         dropChildren[#dropChildren + 1] = root
     end
-    local dropPanel = UI.Panel { position = "absolute", left = p(35), top = p(190), width = p(490), height = p(349), backgroundImage = "image/nightgate/ui/finish/table_bg.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT, children = dropChildren }
+    -- table_bg.png is a 32x32 white rounded placeholder in the extracted
+    -- project. Stretching it filled the result dialog with a bright white
+    -- rectangle. Use the same dark panel treatment as the rest of the modal.
+    local dropPanel = UI.Panel {
+        position = "absolute", left = p(35), top = p(190), width = p(490), height = p(349),
+        backgroundColor = { 12, 8, 17, 230 }, borderColor = { 74, 55, 76, 255 },
+        borderWidth = p(2), children = dropChildren,
+    }
     self.resultReplayButton = self:ImageButton("下一夜", 66, 615, 200, 70, "image/nightgate/ui/finish/button.png", function()
         if self.battle.activeMode == "final" then
             self.battle:StartFinalNight(self.battle.finalDifficulty)
