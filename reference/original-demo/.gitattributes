@@ -1,0 +1,5 @@
+# Preserve shipped Demo files byte-for-byte and suppress meaningless binary diffs.
+** -text -diff
+
+# Keep the hand-written reference note reviewable.
+README.md text eol=lf diff
