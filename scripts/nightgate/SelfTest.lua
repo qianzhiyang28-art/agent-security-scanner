@@ -197,7 +197,12 @@ function SelfTest.Run()
         firstArcherDistributionValid = firstArcherDistributionValid and archerBattle:GetArcherCountForSide(side) == 2
     end
     check(firstArcherDistributionValid, "首级8名弓箭手必须均分到四面墙各2名")
-    archerBattle.enemies = { { dead = false, side = 1, x = 300, y = 200, tx = 300, ty = 100, boss = false, hp = 50, maxHP = 50, reservedDamage = 0 } }
+    local firstArcherX, firstArcherY = archerBattle:GetDefenderPosition(1, 1, 2)
+    archerBattle.enemies = {
+        { dead = false, side = 1, x = firstArcherX, y = firstArcherY + 100,
+            tx = firstArcherX, ty = firstArcherY, boss = false,
+            hp = 50, maxHP = 50, reservedDamage = 0 },
+    }
     archerBattle:ShootSide(1)
     check(#archerBattle.projectiles == 2, "解锁首级弓箭手后单面必须按2名守军发射箭矢")
     local archerRosterBattle = Battle.New({
@@ -230,6 +235,9 @@ function SelfTest.Run()
     campaignEnd.activeMode = "campaign"
     campaignEnd:FinishVictory()
     check(not campaignEnd:IsFinalNightUnlocked() and campaignEnd.nextNight == 30, "最终之夜必须由原作转生仪式解锁，而非直接通关第30夜")
+    check(campaignEnd.resultMessage:find("可进行转生", 1, true) ~= nil
+        and campaignEnd.resultMessage:find("最终之夜已解锁", 1, true) == nil,
+        "第30夜结算必须提示转生，不得谎报最终之夜已经解锁")
 
     local prestigeBattle = Battle.New({
         bestNight = 10, nextNight = 11, gold = 123, crystals = 17, equipmentShards = 9,
@@ -304,6 +312,7 @@ function SelfTest.Run()
     check(freshSaveBattle.prestigeCount == 0 and freshSaveBattle.prestigeMilestone == 0
         and freshSaveBattle.gold == 3 and freshSaveBattle.crystals == 0
         and freshSaveBattle.equipmentShards == 0 and freshSaveBattle.bestNight == 1 and freshSaveBattle.nextNight == 1
+        and freshSaveBattle.lifetimeBestNight == 1
         and freshSaveBattle.prestigePoints == 0 and freshSaveBattle.prestigePointsTotal == 0
         and next(freshSaveBattle.prestigeLevels) == nil and next(freshSaveBattle.skillLevels) == nil,
         "新游戏必须建立完全独立的新存档并清除全部转生状态")
@@ -384,9 +393,25 @@ function SelfTest.Run()
     local lockedStatsBattle = Battle.New({ equipment = { [1] = { captain = { [1] = { id = 1000 } } } } })
     check(closeTo(lockedStatsBattle:GetStats().damageMultiplier, 1), "未解锁角色身上的旧存档装备不得后台生效")
     local statsBattle = Battle.New({ skillLevels = { ["4_1_1"] = 1 }, equipment = { [1] = { captain = { [1] = { id = 1000 } } } } })
-    local stats = statsBattle:GetStats()
-    check(closeTo(stats.damageMultiplier, 1.2), "黑木弓所有伤害+20%应进入战斗属性")
-    check(closeTo(stats.archerCrit, 0.02) and closeTo(stats.globalCrit, 0), "黑木弓暴击率+2%必须加在队长弓箭手而非指针")
+    local globalStats = statsBattle:GetStats()
+    local stats = statsBattle:GetCombatStats(1, "captain")
+    local otherWallStats = statsBattle:GetCombatStats(2, "captain")
+    check(closeTo(globalStats.damageMultiplier, 1) and closeTo(stats.damageMultiplier, 1.2),
+        "黑木弓所有伤害+20%必须只进入装备所在墙的弓箭战斗属性")
+    check(closeTo(stats.archerCrit, 0.02) and closeTo(stats.globalCrit, 0)
+        and closeTo(otherWallStats.archerCrit, 0) and closeTo(otherWallStats.damageMultiplier, 1),
+        "队长装备不得跨墙，也不得把暴击或伤害加到指针")
+    check(closeTo(stats.archerCritDamageMultiplier, 2.0), "弓箭队长必须使用原表200%基础暴击倍率")
+
+    local scopedHeroEquipment = Battle.New({
+        skillLevels = { ["3_1_1"] = 1, ["3_2_1"] = 1 },
+        equipment = { [1] = { hero = { [1] = { id = 3000 } } } },
+    })
+    local wallOneHero = scopedHeroEquipment:GetCombatStats(1, "hero")
+    local wallTwoHero = scopedHeroEquipment:GetCombatStats(2, "hero")
+    check(wallOneHero.heroDamage == 3 and wallTwoHero.heroDamage == 0
+        and closeTo(wallOneHero.heroCritDamageMultiplier, 1.5),
+        "英雄装备必须只作用于对应墙英雄，英雄基础暴击倍率必须为原表150%")
 
     check(Config.CURSOR.interval >= 0.9, "手机端指针基础攻击间隔必须放慢到可辨识扩张圆环的节奏")
     check(Config.GAME_TIME_SCALE <= 0.6 and closeTo(Battle.New({}).speed, Config.GAME_TIME_SCALE), "战斗必须使用统一慢速时间倍率，避免局部系统呈现二倍速")
@@ -476,6 +501,8 @@ function SelfTest.Run()
         and #nightThirtyBattle.enemies == 0 and #nightThirtyBattle.projectiles == 0
         and nightThirtyBattle.spawnBudget == 0 and nightThirtyBattle.bossSpawned == false,
         "转生必须清空敌人、弹道、刷怪预算与 Boss 状态，并把战役夜重置为1")
+    check(nightThirtyBattle.lifetimeBestNight == 30,
+        "转生应保留历史最高夜记录，但该记录不得参与敌人数值曲线")
     check(nightThirtyBattle:GetCampaignNightLabel() == "第 1 晚" and nightThirtyBattle:ShouldShowFinalNightEntry(),
         "转生后战役 HUD 必须显示第1晚，最终之夜只作为独立入口")
     check(nightThirtyBattle.prestigeCount == 1, "转生次数属于永久记录，可以保留")
@@ -512,7 +539,10 @@ function SelfTest.Run()
             levelConfig = leftover.levelConfig, arenaSize = leftover.arena.size,
         }).hp, "转生后开局必须丢弃上一轮夜晚缓存并按第一夜重新生成")
 
-    Assets.ResetFailures()
+    local previousAssetFailures = Assets.failures
+    local previousWarningSuppression = Assets.suppressWarnings
+    Assets.failures = {}
+    Assets.suppressWarnings = true
     local requiredHeroes = { 10002, 10007, 10001, 10003, 10004, 10005, 10006, 10008, 10009 }
     for index = 1, #requiredHeroes do
         local hero = Config.HERO_BY_ID[requiredHeroes[index]]
@@ -538,6 +568,33 @@ function SelfTest.Run()
     Assets.RecordFailure({ hero = 10002, skill = 9999, path = "image/nightgate/skills/missing.png", reason = "self-test probe" })
     check(#Assets.failures >= 1 and Assets.failures[#Assets.failures].hero == 10002
         and Assets.failures[#Assets.failures].path:find("missing", 1, true), "素材失败必须记录英雄、技能、路径和原因")
+    local reasonOnlyMessage = Assets.RecordFailure({ reason = "reason-only probe" })
+    check(reasonOnlyMessage:find("reason=reason-only probe", 1, true) ~= nil,
+        "素材失败即使没有英雄或技能上下文也不得因 nil 字段崩溃")
+    local previousResourceCache = rawget(_G, "resourceCache")
+    _G.resourceCache = {
+        Exists = function(_, path) return path == "image/nightgate/virtual-vfs.png" end,
+    }
+    check(Assets.FileExists("image/nightgate/virtual-vfs.png"),
+        "打包资源必须优先通过引擎 VFS 探测，不能只依赖 io.open")
+    _G.resourceCache = previousResourceCache
+    local caseAlias = Assets.Resolve(
+        "IMAGE/NIGHTGATE/SKILLS/NATURE_FORESTRY_80X176",
+        { hero = 10007, skill = 2007 }
+    )
+    check(caseAlias == Assets.SkillIcon(2007),
+        "旧技能路径的大小写、缺失扩展名和 skills 前缀必须一起回退到已提取图标")
+    local cleanVfxPaths = true
+    for _, paths in pairs(Assets.SkillVfx) do
+        for pathIndex = 1, #paths do
+            local path = paths[pathIndex]
+            cleanVfxPaths = cleanVfxPaths and not path:find("slash.png", 1, true)
+                and not path:find("blood_slash.png", 1, true)
+        end
+    end
+    check(cleanVfxPaths, "近乎空白的 slash 占位图不得再声明为运行时技能特效")
+    Assets.failures = previousAssetFailures
+    Assets.suppressWarnings = previousWarningSuppression
 
     local dprLogical = Layout.Compute({ width = 1920, height = 1080, dpr = 2 })
     check(closeTo(dprLogical.logicalW, 1920) and closeTo(dprLogical.scale, 1) and dprLogical.dpr == 1,
@@ -545,6 +602,12 @@ function SelfTest.Run()
     local physical = Layout.Compute({ width = 3840, height = 2160, dpr = 2 })
     check(closeTo(physical.logicalW, 1920) and closeTo(physical.scale, 1) and physical.dpr == 2,
         "物理像素加 DPR 必须换算到 1920x1080 铺满")
+    local physicalSafe = Layout.Compute({
+        width = 3840, height = 2160, dpr = 2,
+        safeArea = { left = 0, top = 88, right = 0, bottom = 68 },
+    })
+    check(closeTo(physicalSafe.safeArea.top, 44) and closeTo(physicalSafe.safeArea.bottom, 34),
+        "物理像素安全区必须随有效 DPR 归一化")
     local tiny = Layout.Compute({ width = 0, height = 0, dpr = 3 })
     check(tiny.logicalW == 1920 and tiny.logicalH == 1080 and tiny.scale > 0.5, "初始化宽高为0时必须回退到设计分辨率")
     local portrait = Layout.Compute({ width = 1080, height = 1920, dpr = 1, safeArea = { left = 0, top = 44, right = 0, bottom = 34 } })
@@ -553,6 +616,10 @@ function SelfTest.Run()
     local sx, sy = Layout.DesignToScreen(portrait, designX, designY)
     local backX, backY = Layout.ScreenToDesign(portrait, sx, sy)
     check(math.abs(backX - designX) < 0.51 and math.abs(backY - designY) < 0.51, "竖屏坐标转换必须可逆，避免点击错位")
+    local logicalX, logicalY = Layout.DesignToLogicalScreen(portrait, designX, designY)
+    local logicalBackX, logicalBackY = Layout.LogicalScreenToDesign(portrait, logicalX, logicalY)
+    check(math.abs(logicalBackX - designX) < 0.51 and math.abs(logicalBackY - designY) < 0.51,
+        "UI 逻辑指针必须能逆旋转到技能树设计坐标")
 
     check(Battle.New({}).gameSpeed == 1 and closeTo(Battle.New({}).speed, Config.GAME_TIME_SCALE), "默认游戏速度必须为1×")
     local speedBattle = Battle.New({ gameSpeed = 3, nextNight = 1 })
@@ -564,11 +631,57 @@ function SelfTest.Run()
         battle.spawnBudget = 10000
         battle.spawnTimer = 10
         battle.spawnInterval = 99
-        battle:Update(1)
-        return 10 - battle.spawnTimer
+        battle:Update(0.2)
+        return 10 - battle.spawnTimer + (battle.simAccumulator or 0)
     end
-    check(closeTo(spawnConsumed(1), Config.GAME_TIME_SCALE) and closeTo(spawnConsumed(3), Config.GAME_TIME_SCALE * 3),
+    check(closeTo(spawnConsumed(1), Config.GAME_TIME_SCALE * 0.2)
+        and closeTo(spawnConsumed(3), Config.GAME_TIME_SCALE * 3 * 0.2),
         "1×/3×必须按倍率推进刷怪计时，且使用固定仿真步长")
+
+    local function runEquivalentSimulation(multiplier, simulatedDuration)
+        local battle = Battle.New({
+            nextNight = 1, gameSpeed = multiplier,
+            skillLevels = { ["4_1_1"] = 1, ["3_1_1"] = 1 },
+        })
+        battle:StartNight()
+        battle.spawnBudget = 100000
+        battle.spawnTimer = 999
+        battle.wallHP, battle.wallMax = 999999, 999999
+        battle.enemies = {
+            { dead = false, side = 1, x = 920, y = 180, tx = 920, ty = 60, hp = 999999, maxHP = 999999,
+                reservedDamage = 0, boss = false, size = 32, speed = 0, wallDamage = 0, reward = 0, crystal = 0,
+                flash = 0, bob = 0, atWall = false, attackInterval = 99, attackTimer = 99, wait = 99 },
+        }
+        battle.testArcherShots, battle.testHeroShots = 0, 0
+        battle.ShootSide = function(self) self.testArcherShots = self.testArcherShots + 1 end
+        battle.HeroShoot = function(self) self.testHeroShots = self.testHeroShots + 1 end
+        battle.UpdateProjectiles = function() end
+        battle.UpdateEnemies = function() end
+        local rawDuration = simulatedDuration / (Config.GAME_TIME_SCALE * multiplier)
+        local elapsed = 0
+        while elapsed + 1e-9 < rawDuration do
+            local dt = math.min(1 / 60, rawDuration - elapsed)
+            battle:Update(dt)
+            elapsed = elapsed + dt
+        end
+        return battle.testArcherShots, battle.testHeroShots, battle.simAccumulator
+    end
+    local fixedDuration = (Config.SIM_STEP or (1 / 120)) * 240
+    local a1, h1 = runEquivalentSimulation(1, fixedDuration)
+    local a2, h2 = runEquivalentSimulation(2, fixedDuration)
+    local a3, h3 = runEquivalentSimulation(3, fixedDuration)
+    check(a1 == a2 and a2 == a3 and h1 == h2 and h2 == h3,
+        "相同模拟时长下 1×/2×/3× 的弓箭与英雄攻击次数必须一致")
+    local function nonCombatTimerAtFps(fps)
+        local battle = Battle.New({ gameSpeed = 3 })
+        battle.state = "home"
+        battle.messageTimer = 1
+        for _ = 1, fps do battle:Update(1 / fps) end
+        return battle.messageTimer
+    end
+    check(closeTo(nonCombatTimerAtFps(30), 0) and closeTo(nonCombatTimerAtFps(60), 0)
+        and closeTo(nonCombatTimerAtFps(144), 0),
+        "非战斗提示计时必须使用真实时间，不能随倍速或帧率变化")
     local saveSpeed = Battle.New({ gameSpeed = 3 })
     check(saveSpeed.gameSpeed == 3, "玩家选择的速度必须进入战斗对象以便存档")
 
@@ -637,8 +750,8 @@ function SelfTest.Run()
     check(aimBattle:FindTarget(1, 1) == closeEnemy, "没有其他目标时不得停火，允许打向已预留目标")
 
     local splitBattle = Battle.New({ skillLevels = { ["4_1_1"] = 1 } })
-    local left = makeEnemy(1, 260, 130, 300, 100, 1)
-    local right = makeEnemy(1, 340, 210, 300, 100, 1)
+    local left = makeEnemy(1, 900, 130, 900, 60, 1)
+    local right = makeEnemy(1, 940, 210, 940, 60, 1)
     splitBattle.enemies = { left, right }
     splitBattle:ShootSide(1)
     check(#splitBattle.projectiles == 2, "同一面两名弓箭手必须各射出一箭")
@@ -648,15 +761,15 @@ function SelfTest.Run()
         "飞行中的箭矢必须预留下足以击杀的伤害")
 
     local overkillBattle = Battle.New({ skillLevels = { ["4_1_1"] = 1 } })
-    local lonely = makeEnemy(1, 300, 150, 300, 100, 1)
+    local lonely = makeEnemy(1, 920, 150, 920, 60, 1)
     overkillBattle.enemies = { lonely }
     overkillBattle:ShootSide(1)
     check(#overkillBattle.projectiles == 2 and overkillBattle.projectiles[1].target == lonely
         and overkillBattle.projectiles[2].target == lonely, "只有一个目标时两名弓箭手仍要开火，不得停顿")
 
     local earlyDeath = Battle.New({ skillLevels = { ["4_1_1"] = 1 } })
-    local first = makeEnemy(1, 300, 140, 300, 100, 20)
-    local second = makeEnemy(1, 280, 260, 300, 100, 20)
+    local first = makeEnemy(1, 920, 140, 920, 60, 20)
+    local second = makeEnemy(1, 900, 220, 900, 60, 20)
     earlyDeath.enemies = { first, second }
     earlyDeath:ShootSide(1)
     local arrow = earlyDeath.projectiles[1]
@@ -667,7 +780,7 @@ function SelfTest.Run()
     check(arrow.target == second and earlyDeath:GetReservedHP(second) > 0, "原目标提前死亡时必须释放预留并改锁其他敌人")
 
     local inFlight = Battle.New({ skillLevels = { ["4_1_1"] = 1 } })
-    local bulky = makeEnemy(1, 300, 150, 300, 100, 100)
+    local bulky = makeEnemy(1, 920, 150, 920, 60, 100)
     inFlight.enemies = { bulky }
     inFlight:ShootSide(1)
     check(#inFlight.projectiles == 2 and inFlight:GetReservedHP(bulky) == bulky.hp - inFlight.projectiles[1].damage - inFlight.projectiles[2].damage,
@@ -675,6 +788,91 @@ function SelfTest.Run()
     inFlight:ReleaseReservation(bulky, inFlight.projectiles[1].reserved)
     inFlight.projectiles[1].reserved = 0
     check(inFlight:GetReservedHP(bulky) == bulky.hp - inFlight.projectiles[2].damage, "箭矢失效时必须释放对应预留")
+
+    local baseRangeBattle = Battle.New({ skillLevels = { ["4_1_1"] = 1 } })
+    local rangeX, rangeY = baseRangeBattle:GetDefenderPosition(1, 1, 2)
+    local rangeEnemy = makeEnemy(1, rangeX, rangeY + 270, rangeX, rangeY, 100)
+    baseRangeBattle.enemies = { rangeEnemy }
+    baseRangeBattle:ShootSide(1)
+    check(#baseRangeBattle.projectiles == 0, "普通弓箭不得攻击原表6单位射程之外的敌人")
+    local boostedRangeBattle = Battle.New({
+        skillLevels = { ["4_1_1"] = 1, ["4_2_2"] = 1 },
+    })
+    boostedRangeBattle.enemies = {
+        makeEnemy(1, rangeX, rangeY + 270, rangeX, rangeY, 100),
+    }
+    boostedRangeBattle:ShootSide(1)
+    check(#boostedRangeBattle.projectiles == 2,
+        "弓箭投射物范围天赋必须扩大实际选敌距离，而不是只改变配置数字")
+
+    local archerCritBattle = Battle.New({ skillLevels = { ["4_1_1"] = 1 } })
+    archerCritBattle.enemies = { makeEnemy(1, rangeX, rangeY + 100, rangeX, rangeY, 100) }
+    local forcedArcherCrit = archerCritBattle:GetCombatStats(1, "captain")
+    forcedArcherCrit.archerCrit = 1
+    forcedArcherCrit.archerBerserkChance = 0
+    archerCritBattle:ShootSide(1, forcedArcherCrit)
+    check(#archerCritBattle.projectiles == 2
+        and closeTo(archerCritBattle.projectiles[1].damage, Config.ARCHER.damage * 2)
+        and archerCritBattle.projectiles[1].critical == true,
+        "弓箭暴击必须按原表200%倍率改变弹道实际伤害并保留暴击标记")
+
+    local heroCritBattle = Battle.New({ skillLevels = { ["3_1_1"] = 1 } })
+    local heroX, heroY = heroCritBattle:GetHeroPosition(1)
+    heroCritBattle.enemies = { makeEnemy(1, heroX, heroY + 100, heroX, heroY, 100) }
+    local forcedHeroCrit = heroCritBattle:GetCombatStats(1, "hero")
+    forcedHeroCrit.heroCrit = 1
+    heroCritBattle:HeroShoot(1, forcedHeroCrit)
+    local hero = heroCritBattle:GetHeroForSide(1)
+    check(#heroCritBattle.projectiles == 1
+        and closeTo(heroCritBattle.projectiles[1].damage, hero.damage * 1.5)
+        and heroCritBattle.projectiles[1].critical == true,
+        "英雄暴击必须按原表150%倍率改变实际伤害")
+
+    local specialRangeBattle = Battle.New({ skillLevels = { ["3_2_21"] = 1 } })
+    local arcane = specialRangeBattle:GetHeroForSide(1)
+    local specialX, specialY = specialRangeBattle:GetHeroPosition(1)
+    specialRangeBattle.heroShots[1] = arcane.specialEvery - 1
+    specialRangeBattle.enemies = {
+        makeEnemy(1, specialX, specialY + 8 * WallData.pixelsPerWorldUnit, specialX, specialY, 100),
+    }
+    specialRangeBattle:HeroShoot(1, specialRangeBattle:GetCombatStats(1, "hero"))
+    check(#specialRangeBattle.projectiles > 0
+        and specialRangeBattle.projectiles[1].skillId == arcane.specialSkillId
+        and specialRangeBattle.heroShots[1] == arcane.specialEvery,
+        "特殊技能就绪时必须使用其自身10单位射程，不能被7单位普通攻击射程阻断")
+
+    local penetrationBattle = Battle.New({})
+    local penetrationA = makeEnemy(1, 100, 100, 100, 60, 10)
+    local penetrationB = makeEnemy(1, 120, 100, 120, 60, 10)
+    local penetrationC = makeEnemy(1, 140, 100, 140, 60, 10)
+    penetrationA.reward, penetrationB.reward, penetrationC.reward = 0, 0, 0
+    penetrationBattle.enemies = { penetrationA, penetrationB, penetrationC }
+    penetrationBattle:ReserveDamage(penetrationA, 1)
+    penetrationBattle.projectiles = {
+        {
+            x = 100, y = 100, target = penetrationA, side = 1, damage = 1, reserved = 1,
+            speed = 1000, color = Config.COLORS.gold, penetration = 0,
+            remainingPenetrations = 3, projectileSize = 1, life = 2,
+            hitTargets = {}, critical = false,
+        },
+    }
+    for _ = 1, 5 do penetrationBattle:UpdateProjectiles(0.02) end
+    check(penetrationA.hp == 9 and penetrationB.hp == 9 and penetrationC.hp == 9
+        and #penetrationBattle.projectiles == 0,
+        "穿透弹道每个目标最多命中一次，不得在少量怪物间来回重复结算")
+    check(penetrationA.reservedDamage == 0 and penetrationB.reservedDamage == 0
+        and penetrationC.reservedDamage == 0, "穿透弹道结束后必须释放全部预留伤害")
+
+    local chestLimitBattle = Battle.New({})
+    chestLimitBattle.enemies = {}
+    for index = 1, Config.MAX_ENEMIES do
+        chestLimitBattle.enemies[index] = makeEnemy(1, 900, 180, 900, 60, 10)
+    end
+    chestLimitBattle.enemies[1].dead = true
+    check(chestLimitBattle:SpawnChest(900, 180)
+        and chestLimitBattle:GetActiveEnemyCount() == Config.MAX_ENEMIES
+        and chestLimitBattle.enemies[#chestLimitBattle.enemies].id == "宝箱怪",
+        "满数组中已有死亡怪物时，指针触发的宝箱怪不得被错误吞掉")
 
     return "PASS " .. tostring(passed) .. " checks"
 

@@ -18,10 +18,6 @@ function Layout.Compute(params)
     local height = math.max(0, tonumber(params.height) or Layout.DESIGN_HEIGHT)
     local reportedDpr = math.max(1, tonumber(params.dpr) or 1)
     local safe = params.safeArea or {}
-    local safeLeft = math.max(0, tonumber(safe.left) or 0)
-    local safeTop = math.max(0, tonumber(safe.top) or 0)
-    local safeRight = math.max(0, tonumber(safe.right) or 0)
-    local safeBottom = math.max(0, tonumber(safe.bottom) or 0)
 
     -- Some runtimes already return logical pixels from GetWidth(). Dividing by
     -- DPR a second time is what produced the postage-stamp battlefield.
@@ -38,6 +34,11 @@ function Layout.Compute(params)
         logicalW, logicalH = Layout.DESIGN_WIDTH, Layout.DESIGN_HEIGHT
         dpr = 1
     end
+    local safeDivisor = params.safeAreaLogical and 1 or math.max(1, dpr)
+    local safeLeft = math.max(0, tonumber(safe.left) or 0) / safeDivisor
+    local safeTop = math.max(0, tonumber(safe.top) or 0) / safeDivisor
+    local safeRight = math.max(0, tonumber(safe.right) or 0) / safeDivisor
+    local safeBottom = math.max(0, tonumber(safe.bottom) or 0) / safeDivisor
 
     local availX = safeLeft
     local availY = safeTop
@@ -104,28 +105,40 @@ function Layout.Compute(params)
     }
 end
 
-function Layout.ScreenToDesign(layout, physicalX, physicalY)
+function Layout.LogicalScreenToDesign(layout, logicalX, logicalY)
     layout = layout or Layout.Compute()
-    local x = physicalX / math.max(1, layout.dpr)
-    local y = physicalY / math.max(1, layout.dpr)
     if layout.rotated then
         -- Matches Renderer 90° CCW: sx = ox + dy*s, sy = oy + contentW - dx*s
-        local designX = (layout.offsetY + layout.contentW - y) / layout.scale
-        local designY = (x - layout.offsetX) / layout.scale
+        local designX = (layout.offsetY + layout.contentW - logicalY) / layout.scale
+        local designY = (logicalX - layout.offsetX) / layout.scale
         return designX, designY
     end
-    return (x - layout.offsetX) / layout.scale, (y - layout.offsetY) / layout.scale
+    return (logicalX - layout.offsetX) / layout.scale,
+        (logicalY - layout.offsetY) / layout.scale
 end
 
-function Layout.DesignToScreen(layout, designX, designY)
+function Layout.ScreenToDesign(layout, physicalX, physicalY)
+    layout = layout or Layout.Compute()
+    local logicalX = physicalX / math.max(1, layout.dpr)
+    local logicalY = physicalY / math.max(1, layout.dpr)
+    return Layout.LogicalScreenToDesign(layout, logicalX, logicalY)
+end
+
+function Layout.DesignToLogicalScreen(layout, designX, designY)
     layout = layout or Layout.Compute()
     if layout.rotated then
         local x = layout.offsetX + designY * layout.scale
         local y = layout.offsetY + layout.contentW - designX * layout.scale
-        return x * layout.dpr, y * layout.dpr
+        return x, y
     end
-    return (layout.offsetX + designX * layout.scale) * layout.dpr,
-        (layout.offsetY + designY * layout.scale) * layout.dpr
+    return layout.offsetX + designX * layout.scale,
+        layout.offsetY + designY * layout.scale
+end
+
+function Layout.DesignToScreen(layout, designX, designY)
+    layout = layout or Layout.Compute()
+    local logicalX, logicalY = Layout.DesignToLogicalScreen(layout, designX, designY)
+    return logicalX * layout.dpr, logicalY * layout.dpr
 end
 
 function Layout.ReadSafeArea()

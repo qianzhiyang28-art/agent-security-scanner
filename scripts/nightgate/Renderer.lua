@@ -102,18 +102,12 @@ function Renderer:LoadImages()
     self:LoadImage("cursor", Config.CURSOR.sprite)
     self:LoadImage("coin", "image/nightgate/currency/asset_632cd9da.png")
     self:LoadImage("skill:arcane_projectile", Assets.SkillIcon(2001), { skill = 2001 })
-    self:LoadImage("skill:arcane_burst", "image/nightgate/effects/explosion.png", { skill = 2001 })
+    self:LoadImage("skill:arcane_burst", "image/nightgate/effects/xplosion_6.png", { skill = 2001 })
+    self:LoadImage("skill:element", Assets.SkillIcon(2003), { skill = 2003 })
     self:LoadImage("skill:fire", Assets.SkillIcon(2008), { skill = 2008 })
     self:LoadImage("skill:holy_sword", Assets.SkillIcon(2005), { skill = 2005 })
-    self:LoadImage("skill:nature", Assets.SkillIcon(2007), { skill = 2007 })
+    self:LoadImage("skill:nature_burst", "image/nightgate/effects/xplosion_7.png", { skill = 2007 })
     self:LoadImage("skill:seed", Assets.SkillIcon(2009), { skill = 2009 })
-    self:LoadImage("skill:slash", "image/nightgate/effects/slash.png", { skill = 2002 })
-    self:LoadImage("vfx:explosion", "image/nightgate/effects/explosion.png")
-    for skillId, paths in pairs(Assets.SkillVfx) do
-        for pathIndex = 1, #paths do
-            self:LoadImage("skill:" .. tostring(skillId) .. ":" .. tostring(pathIndex), paths[pathIndex], { skill = skillId })
-        end
-    end
     for id, monster in pairs(Config.MONSTERS) do
         self:LoadImage("monster:" .. id, monster.sprite)
     end
@@ -462,7 +456,7 @@ function Renderer:DrawSkillEffects()
             end
         elseif skillId == 2003 then
             local size = radius * (1.0 + math.sin(t * math.pi) * 0.35)
-            self:DrawRotatedImage("skill:fire", effect.x, effect.y, size, size, t * 2.2, alpha, { 255, 168, 71, 255 })
+            self:DrawRotatedImage("skill:element", effect.x, effect.y, size, size, t * 2.2, alpha, { 255, 168, 71, 255 })
         elseif skillId == 2004 then
             nvgBeginPath(ctx)
             nvgCircle(ctx, effect.x, effect.y, radius * (0.55 + t * 0.35))
@@ -479,8 +473,20 @@ function Renderer:DrawSkillEffects()
         elseif skillId == 2006 then
             self:DrawRotatedImage("skill:holy_sword", effect.x, effect.y, radius * 0.44, radius * 0.78, t * 0.7, alpha, { 255, 238, 150, 255 })
         elseif skillId == 2007 then
-            local height = radius * (1.25 + t * 0.55)
-            self:DrawImage("skill:nature", effect.x - height * 0.23, effect.y - height * 0.76, height * 0.46, height, alpha, { 151, 231, 112, 255 })
+            local burstSize = radius * (0.8 + t * 0.9)
+            self:DrawImage("skill:nature_burst", effect.x - burstSize * 0.5, effect.y - burstSize * 0.42,
+                burstSize, burstSize, alpha * 0.8, { 151, 231, 112, 255 })
+            for spike = -2, 2 do
+                local baseX = effect.x + spike * radius * 0.16
+                local height = radius * (0.45 + (3 - math.abs(spike)) * 0.16) * (0.65 + t * 0.35)
+                nvgBeginPath(ctx)
+                nvgMoveTo(ctx, baseX - radius * 0.08, effect.y + radius * 0.24)
+                nvgLineTo(ctx, baseX, effect.y + radius * 0.24 - height)
+                nvgLineTo(ctx, baseX + radius * 0.08, effect.y + radius * 0.24)
+                nvgClosePath(ctx)
+                nvgFillColor(ctx, nvgRGBA(114, 210, 91, math.floor(225 * alpha)))
+                nvgFill(ctx)
+            end
         elseif skillId == 2008 then
             local size = radius * (1.08 + math.sin(t * math.pi) * 0.35)
             self:DrawRotatedImage("skill:fire", effect.x, effect.y, size, size, -0.4 + t * 1.7, alpha, { 255, 106, 37, 255 })

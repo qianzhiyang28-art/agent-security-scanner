@@ -141,6 +141,7 @@ function Battle:ClearTransient()
     self.dragonAssistShotTimer = 0
     self.dragonAssistType = 1
     self.goldGainRemainder = 0
+    self.simAccumulator = 0
 end
 
 function Battle:ClearRunState()
@@ -230,6 +231,10 @@ function Battle:GetStats()
     return Skills.GetStats(self)
 end
 
+function Battle:GetCombatStats(sideIndex, role)
+    return Skills.GetCombatStats(self, sideIndex, role)
+end
+
 function Battle:GetArcherCountForSide(sideIndex, stats)
     sideIndex = clamp(math.floor(tonumber(sideIndex) or 1), 1, 4)
     local total = math.max(0, math.floor((stats or self:GetStats()).archerCount or 0))
@@ -312,6 +317,9 @@ function Battle:ResetProgress(keepPrestige)
     self.prestigePoints = prestigePoints
     self.prestigePointsTotal = prestigePointsTotal
     self.prestigeLevels = prestigeLevels
+    if not keepPrestige then
+        self.lifetimeBestNight = 1
+    end
     self.speed = Config.GAME_TIME_SCALE * (self.gameSpeed or Config.DEFAULT_GAME_SPEED)
     self.state = "home"
     self.activeMode = "campaign"
@@ -709,8 +717,16 @@ function Battle:ChooseMonsterId()
     return monsterId, wave.difficulty, wave.id
 end
 
+function Battle:GetActiveEnemyCount()
+    local count = 0
+    for index = 1, #self.enemies do
+        if not self.enemies[index].dead then count = count + 1 end
+    end
+    return count
+end
+
 function Battle:SpawnEnemy()
-    if #self.enemies >= Config.MAX_ENEMIES or self.spawnBudget <= 0 then
+    if self:GetActiveEnemyCount() >= Config.MAX_ENEMIES or self.spawnBudget <= 0 then
         return false
     end
     local id, difficulty, waveId = self:ChooseMonsterId()
@@ -824,11 +840,17 @@ function Battle:FindTarget(sideIndex, predictedDamage, options)
     predictedDamage = math.max(0, tonumber(predictedDamage) or 0)
     local allowOverkill = options.allowOverkill ~= false
     local exclude = options.exclude
+    local excluded = options.excluded
+    local sourceX, sourceY = tonumber(options.sourceX), tonumber(options.sourceY)
+    local maxRange = tonumber(options.maxRange)
     local primary, fallback = nil, nil
     local bestPrimary, bestFallback = math.huge, math.huge
     for index = 1, #self.enemies do
         local enemy = self.enemies[index]
-        if not enemy.dead and enemy.side == sideIndex and enemy ~= exclude then
+        local inRange = not maxRange or not sourceX or not sourceY
+            or distance(sourceX, sourceY, enemy.x, enemy.y) <= maxRange
+        if not enemy.dead and enemy.side == sideIndex and enemy ~= exclude
+            and not (excluded and excluded[enemy]) and inRange then
             local remaining = distance(enemy.x, enemy.y, enemy.tx, enemy.ty)
             if remaining < bestFallback then
                 bestFallback = remaining
@@ -869,8 +891,8 @@ function Battle:GetHeroInterval(hero, stats)
     return interval / stats.heroSpeed
 end
 
-function Battle:ShootSide(sideIndex)
-    local stats = self:GetStats()
+function Battle:ShootSide(sideIndex, stats)
+    stats = stats or self:GetCombatStats(sideIndex, "captain")
     local total = self:GetArcherCountForSide(sideIndex, stats)
     if total <= 0 then
         return
@@ -890,13 +912,17 @@ function Battle:ShootSide(sideIndex)
             if critical then
                 baseDamage = baseDamage * stats.archerCritDamageMultiplier
             end
-            local target = self:FindTarget(sideIndex, baseDamage)
+            local x, y = self:GetDefenderPosition(sideIndex, slot, visualCount)
+            local maxRange = (Config.ARCHER.range or 6) * WallData.pixelsPerWorldUnit
+                * (1 + stats.archerRadiusBonus)
+            local target = self:FindTarget(sideIndex, baseDamage, {
+                sourceX = x, sourceY = y, maxRange = maxRange,
+            })
             if not target then
                 break
             end
             local bossMultiplier = target.boss and (1 + stats.archerBossBonus) or 1
             local damage = baseDamage * bossMultiplier
-            local x, y = self:GetDefenderPosition(sideIndex, slot, visualCount)
             self:ReserveDamage(target, damage)
             self.projectiles[#self.projectiles + 1] = {
                 x = x + (shot - 1) * 3, y = y, target = target,
@@ -912,7 +938,9 @@ function Battle:ShootSide(sideIndex)
                 archerId = archer.id,
                 kind = "archer",
                 explosive = stats.explosiveArrowUnlocked and math.random() < 0.05,
-                explosiveRadius = 38 * (1 + stats.archerRadiusBonus),
+                explosiveRadius = 38 * (1 + stats.archerProjectileSizeBonus),
+                critical = critical,
+                hitTargets = {},
             }
             fired = fired + 1
         end
@@ -922,7 +950,7 @@ function Battle:ShootSide(sideIndex)
     end
 end
 
-function Battle:DamageEnemiesInRadius(x, y, radius, amount, color, status)
+function Battle:DamageEnemiesInRadius(x, y, radius, amount, color, status, critical)
     local hit = 0
     for index = 1, #self.enemies do
         local enemy = self.enemies[index]
@@ -932,7 +960,7 @@ function Battle:DamageEnemiesInRadius(x, y, radius, amount, color, status)
                 enemy.burnTimer = math.min(enemy.burnTimer or 0.5, 0.5)
                 enemy.burnDamage = math.max(enemy.burnDamage or 0, amount * 0.2)
             end
-            self:DamageEnemy(enemy, amount, color, false)
+            self:DamageEnemy(enemy, amount, color, critical == true)
             hit = hit + 1
         end
     end
@@ -944,7 +972,11 @@ function Battle:ActivateHeroSpecial(sideIndex, hero, target, x, y, stats)
     if not skill then return false end
     local color = HERO_SKILL_COLORS[hero.profession] or Config.COLORS.crystal
     local damage = (skill.damage + (stats.heroSkillDamageByAttribute[hero.skillAttribute] or 0)) * stats.damageMultiplier
-    local radius = math.max(34, (skill.size or 1) * 22 * (1 + stats.heroRadiusBonus))
+    local critical = math.random() < stats.heroCrit
+    if critical then
+        damage = damage * stats.heroCritDamageMultiplier
+    end
+    local radius = math.max(34, (skill.size or 1) * 22 * (1 + stats.heroProjectileSizeBonus))
     self:AddFloatingText(target.x, target.y - target.size * 0.85, skill.name, color, 16)
     self:AddSkillEffect(skill.id, target.x, target.y, radius, sideIndex)
 
@@ -954,7 +986,8 @@ function Battle:ActivateHeroSpecial(sideIndex, hero, target, x, y, stats)
         self:AddRing(target.x, target.y, color, radius * 0.25, radius * 2.4, 0.42, "hero_skill")
         self:AddBurst(target.x, target.y, color, 10 + hits * 2, 95)
         for hitIndex = 1, hits do
-            self:DamageEnemiesInRadius(target.x, target.y, radius, damage, color, skill.skillType == 9 and "burn" or nil)
+            self:DamageEnemiesInRadius(target.x, target.y, radius, damage, color,
+                skill.skillType == 9 and "burn" or nil, critical)
         end
         return true
     end
@@ -970,22 +1003,32 @@ function Battle:ActivateHeroSpecial(sideIndex, hero, target, x, y, stats)
             remainingPenetrations = math.max(0, skill.penetration or 0),
             projectileSize = (skill.size or 1) * (1 + stats.heroProjectileSizeBonus),
             life = 2.4, special = true, skillId = skill.id, skillName = skill.name, kind = "hero",
+            critical = critical, hitTargets = {},
         }
         self:ReserveDamage(target, damage)
     end
     return true
 end
 
-function Battle:HeroShoot(sideIndex)
-    local target = self:FindTarget(sideIndex)
+function Battle:HeroShoot(sideIndex, stats)
     local hero = self:GetHeroForSide(sideIndex)
-    if not hero or not target or #self.projectiles >= Config.MAX_PROJECTILES then
+    if not hero or #self.projectiles >= Config.MAX_PROJECTILES then
         return
     end
+    stats = stats or self:GetCombatStats(sideIndex, "hero")
     local x, y = self:GetHeroPosition(sideIndex)
-    self.heroShots[sideIndex] = self.heroShots[sideIndex] + 1
-    local special = self.heroShots[sideIndex] % hero.specialEvery == 0
-    local stats = self:GetStats()
+    local normalSkill = hero.normalSkill or {}
+    local nextShot = self.heroShots[sideIndex] + 1
+    local special = nextShot % hero.specialEvery == 0
+    local attackSkill = special and hero.specialSkill or normalSkill
+    local maxRange = ((attackSkill and attackSkill.range) or normalSkill.range or 7)
+        * WallData.pixelsPerWorldUnit
+        * (1 + stats.heroRadiusBonus)
+    local target = self:FindTarget(sideIndex, 0, {
+        sourceX = x, sourceY = y, maxRange = maxRange,
+    })
+    if not target then return end
+    self.heroShots[sideIndex] = nextShot
     if special and self:ActivateHeroSpecial(sideIndex, hero, target, x, y, stats) then
         return
     end
@@ -998,10 +1041,11 @@ function Battle:HeroShoot(sideIndex)
     if critical then
         damage = damage * stats.heroCritDamageMultiplier
     end
-    local normalSkill = hero.normalSkill or {}
     local color = HERO_SKILL_COLORS[hero.profession] or { 119, 174, 255, 255 }
     for projectileIndex = 1, math.min(6, projectileCount) do
-        local shotTarget = projectileIndex == 1 and target or (self:FindTarget(sideIndex, damage) or target)
+        local shotTarget = projectileIndex == 1 and target or (self:FindTarget(sideIndex, damage, {
+            sourceX = x, sourceY = y, maxRange = maxRange,
+        }) or target)
         self:ReserveDamage(shotTarget, damage)
         self.projectiles[#self.projectiles + 1] = {
             x = x + (projectileIndex - 1) * 2, y = y, target = shotTarget, side = sideIndex,
@@ -1016,6 +1060,8 @@ function Battle:HeroShoot(sideIndex)
             life = 2.2,
             special = false,
             kind = "hero",
+            critical = critical,
+            hitTargets = {},
         }
     end
 end
@@ -1039,7 +1085,7 @@ end
 
 function Battle:SpawnChest(x, y)
     local archetype = Config.MONSTERS["宝箱怪"]
-    if not archetype or #self.enemies >= Config.MAX_ENEMIES then
+    if not archetype or self:GetActiveEnemyCount() >= Config.MAX_ENEMIES then
         return false
     end
     local sideIndex = 1
@@ -1209,12 +1255,15 @@ function Battle:UpdateDragonAssist(dt)
                 local assist = DRAGON_ASSISTS[self.dragonAssistType]
                 local target = candidates[math.random(1, #candidates)]
                 local stats = self:GetStats()
+                local damage = math.max(1, stats.cursorBase * 0.5) * stats.damageMultiplier
+                self:ReserveDamage(target, damage)
                 self.projectiles[#self.projectiles + 1] = {
                     x = self.arena.x + self.arena.size * 0.5,
                     y = self.arena.y + self.arena.size * 0.5,
                     target = target,
                     side = target.side,
-                    damage = math.max(1, stats.cursorBase * 0.5) * stats.damageMultiplier,
+                    damage = damage,
+                    reserved = damage,
                     speed = 300,
                     color = assist.color,
                     penetration = 0,
@@ -1222,6 +1271,7 @@ function Battle:UpdateDragonAssist(dt)
                     projectileSize = 2.2,
                     life = 2.5,
                     special = true,
+                    hitTargets = {},
                 }
             end
             self.dragonAssistShotTimer = self.dragonAssistShotTimer + 0.3
@@ -1363,7 +1413,7 @@ function Battle:FinishVictory()
         self.resultMessage = "第 " .. tostring(self.night) .. " 晚守卫成功"
     elseif self.activeMode == "campaign" then
         self.nextNight = Config.CAMPAIGN_NIGHT_COUNT
-        self.resultMessage = "第 30 晚守卫成功 · 最终之夜已解锁"
+        self.resultMessage = "第 30 晚守卫成功 · 可进行转生"
     end
     if self.night == 1 then
         self.gold = self.gold + math.floor(3 * (1 + (stats.goldGainBonus or 0)) + 0.5)
@@ -1385,7 +1435,9 @@ function Battle:RetargetProjectile(projectile)
         self:ReleaseReservation(previous, projectile.reserved)
         projectile.reserved = 0
     end
-    local nextTarget = self:FindTarget(projectile.side, projectile.damage, { exclude = previous })
+    local nextTarget = self:FindTarget(projectile.side, projectile.damage, {
+        exclude = previous, excluded = projectile.hitTargets,
+    })
     if not nextTarget then
         return false
     end
@@ -1419,7 +1471,9 @@ function Battle:UpdateProjectiles(dt)
                     target.seedDamage = projectile.damage
                     target.seedRadius = math.max(44, (projectile.projectileSize or 2) * 24)
                 end
-                self:DamageEnemy(target, projectile.damage, projectile.color, false)
+                projectile.hitTargets = projectile.hitTargets or {}
+                projectile.hitTargets[target] = true
+                self:DamageEnemy(target, projectile.damage, projectile.color, projectile.critical == true)
                 if projectile.explosive then
                     local radius = projectile.explosiveRadius or 38
                     self:AddRing(target.x, target.y, Config.COLORS.gold, 5, 125, 0.34, "explosive_arrow")
@@ -1436,7 +1490,8 @@ function Battle:UpdateProjectiles(dt)
                 if canPenetrate then
                     for enemyIndex = 1, #self.enemies do
                         local enemy = self.enemies[enemyIndex]
-                        if enemy ~= target and not enemy.dead and enemy.side == projectile.side then
+                        if enemy ~= target and not enemy.dead and enemy.side == projectile.side
+                            and not projectile.hitTargets[enemy] then
                             local candidateDistance = distance(projectile.x, projectile.y, enemy.x, enemy.y)
                             if candidateDistance < nextDistance then
                                 nextDistance = candidateDistance
@@ -1476,7 +1531,7 @@ function Battle:UpdateEnemies(dt)
                 enemy.burnLife = math.max(0, enemy.burnLife - dt)
                 enemy.burnTimer = (enemy.burnTimer or 0.5) - dt
                 if enemy.burnTimer <= 0 then
-                    enemy.burnTimer = 0.5
+                    enemy.burnTimer = enemy.burnTimer + 0.5
                     self:DamageEnemy(enemy, math.max(1, enemy.burnDamage or 1), HERO_SKILL_COLORS[4], false)
                 end
             end
@@ -1497,7 +1552,7 @@ function Battle:UpdateEnemies(dt)
             else
                 enemy.attackTimer = enemy.attackTimer - dt
                 if enemy.attackTimer <= 0 then
-                    enemy.attackTimer = enemy.attackInterval
+                    enemy.attackTimer = enemy.attackTimer + enemy.attackInterval
                     if math.random() < stats.wallDodge then
                         self:AddFloatingText(enemy.x, enemy.y - 15, "闪避", Config.COLORS.crystal, 15)
                     else
@@ -1573,7 +1628,7 @@ function Battle:UpdateSim(dt)
     self.spawnTimer = self.spawnTimer - dt
     if self.spawnBudget > 0 and self.spawnTimer <= 0 then
         self:SpawnEnemy()
-        self.spawnTimer = self.spawnInterval
+        self.spawnTimer = self.spawnTimer + self.spawnInterval
     end
 
     local stats = self:GetStats()
@@ -1584,27 +1639,29 @@ function Battle:UpdateSim(dt)
             self.wallHP = self.wallHP + recovered
             self:AddFloatingText(self.arena.x + self.arena.size * 0.5, self.arena.y + 18, "+" .. tostring(recovered), Config.COLORS.unlocked, 14)
         end
-        self.wallRegenTimer = 4
+        self.wallRegenTimer = self.wallRegenTimer + 4
     end
     self.randomCursorTimer = self.randomCursorTimer - dt
     if stats.randomCursorEnabled > 0 and self.randomCursorTimer <= 0 then
         self:RandomCursorAttack()
-        self.randomCursorTimer = stats.randomCursorInterval
+        self.randomCursorTimer = self.randomCursorTimer + stats.randomCursorInterval
     end
     for sideIndex = 1, 4 do
         self.defenderTimers[sideIndex] = self.defenderTimers[sideIndex] - dt
         if self.defenderTimers[sideIndex] <= 0 then
-            self:ShootSide(sideIndex)
-            self.defenderTimers[sideIndex] = self:GetArcherInterval(stats)
+            local archerStats = self:GetCombatStats(sideIndex, "captain")
+            self:ShootSide(sideIndex, archerStats)
+            self.defenderTimers[sideIndex] = self.defenderTimers[sideIndex] + self:GetArcherInterval(archerStats)
         end
         self.heroTimers[sideIndex] = self.heroTimers[sideIndex] - dt
         if self.heroTimers[sideIndex] <= 0 then
             local hero = self:GetHeroForSide(sideIndex)
             if hero then
-                self:HeroShoot(sideIndex)
-                self.heroTimers[sideIndex] = self:GetHeroInterval(hero, stats)
+                local heroStats = self:GetCombatStats(sideIndex, "hero")
+                self:HeroShoot(sideIndex, heroStats)
+                self.heroTimers[sideIndex] = self.heroTimers[sideIndex] + self:GetHeroInterval(hero, heroStats)
             else
-                self.heroTimers[sideIndex] = 0.5
+                self.heroTimers[sideIndex] = self.heroTimers[sideIndex] + 0.5
             end
         end
     end
@@ -1612,7 +1669,7 @@ function Battle:UpdateSim(dt)
     self.cursorTimer = self.cursorTimer - dt
     if self.cursorTimer <= 0 then
         self:CursorAttack()
-        self.cursorTimer = self:GetCursorInterval(stats)
+        self.cursorTimer = self.cursorTimer + self:GetCursorInterval(stats)
     end
 
     self:UpdateDragonAssist(dt)
@@ -1627,18 +1684,34 @@ function Battle:UpdateSim(dt)
 end
 
 function Battle:Update(timeStep)
-    local remaining = math.max(0, timeStep) * self.speed
-    if remaining <= 0 then
+    local rawDelta = clamp(tonumber(timeStep) or 0, 0, Config.MAX_FRAME_DELTA or 0.25)
+    if rawDelta <= 0 then
         return
     end
-    local maxStep = Config.MAX_SIM_STEP or 0.02
-    while remaining > 0.00001 do
-        local step = math.min(maxStep, remaining)
-        self:UpdateSim(step)
-        remaining = remaining - step
+    if self.state ~= "running" then
+        -- Menus/result overlays stay on real time and must not inherit the
+        -- player's 1x/2x/3x battle multiplier.
+        self.simAccumulator = 0
+        self:UpdateVFX(rawDelta)
+        return
+    end
+    local fixedStep = math.min(Config.SIM_STEP or (1 / 120), Config.MAX_SIM_STEP or 0.02)
+    local maxSteps = Config.MAX_SIM_STEPS_PER_UPDATE or 64
+    self.simAccumulator = (self.simAccumulator or 0) + rawDelta * self.speed
+    local steps = 0
+    while self.simAccumulator + 1e-9 >= fixedStep and steps < maxSteps do
+        self:UpdateSim(fixedStep)
+        self.simAccumulator = self.simAccumulator - fixedStep
+        steps = steps + 1
         if self.state ~= "running" and #self.coinPickups == 0 then
+            self.simAccumulator = 0
             break
         end
+    end
+    if steps >= maxSteps and self.simAccumulator >= fixedStep then
+        -- Drop excessive catch-up time after a long OS stall, retaining only
+        -- interpolation remainder. This prevents a visible post-resume warp.
+        self.simAccumulator = self.simAccumulator % fixedStep
     end
 end
 

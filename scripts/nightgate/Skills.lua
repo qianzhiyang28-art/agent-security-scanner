@@ -352,36 +352,37 @@ local function roleIsActive(battle, wallIndex, role, archerUnlocked)
     return false
 end
 
-local function addEquipment(stats, equipment, battle, archerUnlocked)
+local function addRoleEquipment(stats, battle, sideIndex, role, archerUnlocked)
+    local equipment = battle.equipment
     if type(equipment) ~= "table" then
         return
     end
-    for wallKey, wall in pairs(equipment) do
-        if type(wall) == "table" then
-            local wallIndex = clamp(math.floor(tonumber(wallKey) or 1), 1, 4)
-            for role, roleSlots in pairs(wall) do
-                if type(roleSlots) == "table" and roleIsActive(battle, wallIndex, role, archerUnlocked) then
-                    for _, instance in pairs(roleSlots) do
-                        local itemId, level = getItemInstance(instance)
-                        local item = Config.EQUIPMENT_BY_ID[itemId]
-                        if item then
-                            local strengthen = Config.EQUIPMENT_STRENGTHEN[level + 1]
-                            local multiplier = 1 + (strengthen and strengthen.effectAdd or 0)
-                            local equipmentTarget = role == "captain" and 1 or (role == "hero" and 2 or 0)
-                            for attrIndex = 1, #item.attributes do
-                                local attr = item.attributes[attrIndex]
-                                addAttribute(stats, attr.type, attr.value * multiplier, equipmentTarget)
-                            end
-                        end
-                    end
-                end
+    sideIndex = clamp(math.floor(tonumber(sideIndex) or 1), 1, 4)
+    if not roleIsActive(battle, sideIndex, role, archerUnlocked) then
+        return
+    end
+    local wall = equipment[sideIndex] or equipment[tostring(sideIndex)]
+    local roleSlots = type(wall) == "table" and wall[role] or nil
+    if type(roleSlots) ~= "table" then
+        return
+    end
+    local equipmentTarget = role == "captain" and 1 or (role == "hero" and 2 or 0)
+    for _, instance in pairs(roleSlots) do
+        local itemId, level = getItemInstance(instance)
+        local item = Config.EQUIPMENT_BY_ID[itemId]
+        if item then
+            local strengthen = Config.EQUIPMENT_STRENGTHEN[level + 1]
+            local multiplier = 1 + (strengthen and strengthen.effectAdd or 0)
+            for attrIndex = 1, #item.attributes do
+                local attr = item.attributes[attrIndex]
+                addAttribute(stats, attr.type, attr.value * multiplier, equipmentTarget)
             end
         end
     end
 end
 
-function Skills.GetStats(battle)
-    local stats = {
+local function newStats()
+    return {
         cursorBase = Config.CURSOR.baseDamage,
         cursorCooldownReduction = 0,
         cursorRadiusBonus = 0,
@@ -426,8 +427,9 @@ function Skills.GetStats(battle)
         explosiveArrowUnlocked = false,
         archerCrit = 0,
         heroCrit = 0,
-        archerCritDamage = 0,
-        heroCritDamage = 0,
+        -- battle_tbhero: archer leaders use CritMultiplierPct=200.
+        archerCritDamage = 1.0,
+        heroCritDamage = 0.5,
         archerProjectileSizeBonus = 0,
         heroProjectileSizeBonus = 0,
         archerPenetration = 0,
@@ -435,6 +437,9 @@ function Skills.GetStats(battle)
         archerRadiusBonus = 0,
         heroRadiusBonus = 0,
     }
+end
+
+local function applyProgression(stats, battle)
     local levels = battle.skillLevels or {}
     for index = 1, #Skills.Definitions do
         local definition = Skills.Definitions[index]
@@ -454,8 +459,9 @@ function Skills.GetStats(battle)
     stats.unlockedHeroes = Skills.GetUnlockedHeroes(levels)
     stats.archerCount = math.max(0, math.floor(stats.archerCount + 0.5))
     stats.archerUnlocked = stats.archerCount > 0
-    addEquipment(stats, battle.equipment, battle, stats.archerUnlocked)
+end
 
+local function finalizeStats(stats, battle)
     local damageLevel = math.max(0, math.floor(tonumber(battle.quickDamageLevel) or 0))
     local wallLevel = math.max(0, math.floor(tonumber(battle.quickWallLevel) or 0))
     stats.damageMultiplier = 1 + stats.allDamageBonus + damageLevel * 0.05
@@ -483,6 +489,21 @@ function Skills.GetStats(battle)
     stats.materialDoubleChance = clamp(stats.materialDoubleChance, 0, 1)
     stats.normalCrystalChance = clamp(stats.normalCrystalChance, 0, 1)
     return stats
+end
+
+function Skills.GetStats(battle)
+    local stats = newStats()
+    applyProgression(stats, battle)
+    return finalizeStats(stats, battle)
+end
+
+function Skills.GetCombatStats(battle, sideIndex, role)
+    local stats = newStats()
+    applyProgression(stats, battle)
+    addRoleEquipment(stats, battle, sideIndex, role, stats.archerUnlocked)
+    stats.equipmentSide = clamp(math.floor(tonumber(sideIndex) or 1), 1, 4)
+    stats.equipmentRole = role
+    return finalizeStats(stats, battle)
 end
 
 function Skills.TryUpgrade(battle, id)

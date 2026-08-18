@@ -2,6 +2,8 @@
 -- battle probe. Tests must compare before/after combat numbers, not just config.
 
 local TalentCombat = {}
+local Config = require("nightgate.Config")
+local WallData = require("nightgate.OriginalWallData")
 
 local function identity(value)
     return value
@@ -172,8 +174,13 @@ function TalentCombat.ReadCombat(battle, definition)
         if target == 2 then return 1 + stats.heroProjectileSizeBonus end
         return 1 + stats.projectileSizeBonus
     elseif attribute == 17 then
-        if target == 1 then return 38 * (1 + stats.archerRadiusBonus) end
-        if target == 2 then return 44 * (1 + stats.heroRadiusBonus) end
+        if target == 1 then
+            return (Config.ARCHER.range or 6) * WallData.pixelsPerWorldUnit
+                * (1 + stats.archerRadiusBonus)
+        end
+        if target == 2 then
+            return 7 * WallData.pixelsPerWorldUnit * (1 + stats.heroRadiusBonus)
+        end
         return stats.cursorRadius
     elseif attribute == 57 then
         return stats.cursorChestChance

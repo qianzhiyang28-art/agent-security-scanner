@@ -5,6 +5,7 @@
 local Assets = {}
 
 Assets.failures = {}
+Assets.suppressWarnings = false
 
 local ICON = {
     normal = "image/nightgate/skill_tree/asset_aa904f05.png",
@@ -22,15 +23,15 @@ local ICON = {
 -- Original demo sheets lived under assets/gameres/entity/skill/res but were not
 -- committed. Use extracted icons plus combat VFX that are already in the project.
 Assets.SkillVfx = {
-    [2001] = { "image/nightgate/skill_tree/asset_6e170bf2.png", "image/nightgate/effects/explosion.png" },
-    [2002] = { "image/nightgate/skill_tree/asset_176cfafc.png", "image/nightgate/effects/slash.png", "image/nightgate/effects/blood_slash.png" },
-    [2003] = { "image/nightgate/skill_tree/asset_cca5afb4.png", "image/nightgate/effects/explosion.png" },
-    [2004] = { "image/nightgate/skill_tree/asset_fc73a32b.png", "image/nightgate/effects/polygradientmirrored.png" },
-    [2005] = { "image/nightgate/skill_tree/asset_c314f20d.png", "image/nightgate/effects/slash.png" },
-    [2006] = { "image/nightgate/skill_tree/asset_1931f7f6.png", "image/nightgate/effects/slash.png" },
-    [2007] = { "image/nightgate/skill_tree/asset_09197b8c.png", "image/nightgate/effects/explosion.png" },
-    [2008] = { "image/nightgate/skill_tree/asset_df330e97.png", "image/nightgate/effects/explosion.png" },
-    [2009] = { "image/nightgate/skill_tree/asset_47711094.png", "image/nightgate/effects/explosion.png" },
+    [2001] = { ICON[2001], "image/nightgate/effects/xplosion_6.png" },
+    [2002] = { ICON[2002] }, -- rendered as NanoVG slash lines
+    [2003] = { ICON[2003] },
+    [2004] = { ICON[2004] }, -- rendered as a radial sanctuary
+    [2005] = { ICON[2005] },
+    [2006] = { ICON[2006] },
+    [2007] = { ICON[2007], "image/nightgate/effects/xplosion_7.png" },
+    [2008] = { ICON[2008], "image/nightgate/effects/xplosion_6.png" },
+    [2009] = { ICON[2009] },
 }
 
 local ALIASES = {
@@ -41,6 +42,7 @@ local ALIASES = {
     ["image/nightgate/skills/nature_forestry_80x176.png"] = ICON[2007],
     ["image/nightgate/skills/res_48.png"] = ICON[2009],
 }
+Assets.Aliases = ALIASES
 
 local function warn(message)
     if log and log.Write then
@@ -65,6 +67,24 @@ function Assets.FileExists(runtimePath)
     if not path then
         return false
     end
+    -- Packaged builds expose resources through the engine VFS even when Lua's
+    -- io.open cannot see the bundle. Prefer those services, then use disk I/O
+    -- for the standalone SelfTest runner.
+    local serviceNames = { "resourceCache", "cache" }
+    for index = 1, #serviceNames do
+        local service = rawget(_G, serviceNames[index])
+        if service and service.Exists then
+            local ok, exists = pcall(function() return service:Exists(runtimePath) end)
+            if ok and exists then return true end
+        end
+    end
+    local fs = rawget(_G, "fileSystem")
+    if fs and fs.FileExists then
+        local okRuntime, runtimeExists = pcall(function() return fs:FileExists(runtimePath) end)
+        if okRuntime and runtimeExists then return true end
+        local okDisk, diskExists = pcall(function() return fs:FileExists(path) end)
+        if okDisk and diskExists then return true end
+    end
     local file = io.open(path, "rb")
     if file then
         file:close()
@@ -83,16 +103,15 @@ function Assets.ResetFailures()
 end
 
 function Assets.RecordFailure(context)
+    context = type(context) == "table" and context or { reason = tostring(context) }
     Assets.failures[#Assets.failures + 1] = context
-    local parts = {
-        "Nightgate asset failed",
-        context.hero and ("hero=" .. tostring(context.hero)) or nil,
-        context.skill and ("skill=" .. tostring(context.skill)) or nil,
-        context.path and ("path=" .. tostring(context.path)) or nil,
-        context.reason and ("reason=" .. tostring(context.reason)) or nil,
-    }
+    local parts = { "Nightgate asset failed" }
+    if context.hero ~= nil then parts[#parts + 1] = "hero=" .. tostring(context.hero) end
+    if context.skill ~= nil then parts[#parts + 1] = "skill=" .. tostring(context.skill) end
+    if context.path ~= nil then parts[#parts + 1] = "path=" .. tostring(context.path) end
+    if context.reason ~= nil then parts[#parts + 1] = "reason=" .. tostring(context.reason) end
     local message = table.concat(parts, " | ")
-    warn(message)
+    if not Assets.suppressWarnings then warn(message) end
     return message
 end
 
@@ -105,16 +124,25 @@ function Assets.Resolve(path, context)
         })
         return nil, "empty path"
     end
-    local candidates = { path }
-    if ALIASES[path] then
-        candidates[#candidates + 1] = ALIASES[path]
+    local candidates, seen = {}, {}
+    local function addCandidate(candidate)
+        if type(candidate) ~= "string" or candidate == "" or seen[candidate] then return end
+        seen[candidate] = true
+        candidates[#candidates + 1] = candidate
+        local alias = ALIASES[candidate]
+        if alias and not seen[alias] then
+            seen[alias] = true
+            candidates[#candidates + 1] = alias
+        end
     end
+    addCandidate(path)
     local lower = path:lower()
     if lower ~= path then
-        candidates[#candidates + 1] = lower
+        addCandidate(lower)
     end
     if not path:find("%.png$") then
-        candidates[#candidates + 1] = path .. ".png"
+        addCandidate(path .. ".png")
+        if lower ~= path then addCandidate(lower .. ".png") end
     end
     for index = 1, #candidates do
         if Assets.FileExists(candidates[index]) then
@@ -137,7 +165,8 @@ function Assets.NormalSkillIcon()
 end
 
 function Assets.SkillVfxPaths(skillId)
-    return Assets.SkillVfx[skillId] or { ICON[skillId] or ICON.normal, "image/nightgate/effects/explosion.png" }
+    return Assets.SkillVfx[skillId]
+        or { ICON[skillId] or ICON.normal, "image/nightgate/effects/xplosion_6.png" }
 end
 
 function Assets.ResolveSkillArt(skillId, path, context)

@@ -105,14 +105,20 @@ end
 
 function AppUI:LayoutSignature(layout)
     layout = layout or self.layout
+    local safe = layout.safeArea or {}
     return string.format(
-        "%.4f:%d:%.1f:%.1f:%.1f:%.1f",
+        "%.4f:%d:%.3f:%.1f:%.1f:%.1f:%.1f:%.1f:%.1f:%.1f:%.1f",
         layout.scale or 0,
         layout.rotated and 1 or 0,
+        layout.dpr or 1,
         layout.offsetX or 0,
         layout.offsetY or 0,
         layout.logicalW or 0,
-        layout.logicalH or 0
+        layout.logicalH or 0,
+        safe.left or 0,
+        safe.top or 0,
+        safe.right or 0,
+        safe.bottom or 0
     )
 end
 
@@ -158,6 +164,11 @@ end
 
 function AppUI:P(value)
     return math.floor(value * self.scale + 0.5)
+end
+
+function AppUI:ScreenToScaledDesign(screenX, screenY)
+    local designX, designY = Layout.LogicalScreenToDesign(self.layout, screenX, screenY)
+    return self:P(designX), self:P(designY)
 end
 
 function AppUI:Rect(x, y, w, h)
@@ -363,6 +374,10 @@ function AppUI:BuildPrestigePage()
     self.prestigeCanvas = SkillCanvas {
         position = "absolute", left = p(35), top = p(100), width = p(930), height = p(820),
         nodes = self.prestigeNodes, minPanX = p(-80), maxPanX = p(80), minPanY = p(-60), maxPanY = p(60),
+        screenToLocal = function(screenX, screenY)
+            local rootX, rootY = self:ScreenToScaledDesign(screenX, screenY)
+            return rootX - p(35), rootY - p(210)
+        end,
         onNodeHover = function(node)
             if node then
                 self.selectedPrestigeSkill = node.id
@@ -507,6 +522,10 @@ function AppUI:BuildSkillPage()
     self.skillCanvas = SkillCanvas {
         position = "absolute", left = 0, top = p(110), width = p(1520), height = p(970), nodes = self.skillNodes,
         minPanX = p(-240), maxPanX = p(240), minPanY = p(-620), maxPanY = p(360),
+        screenToLocal = function(screenX, screenY)
+            local rootX, rootY = self:ScreenToScaledDesign(screenX, screenY)
+            return rootX, rootY - p(110)
+        end,
         onPanChanged = function()
             if self.selectedSkill and self.skillDetail and self.skillDetail.props.visible then
                 local definition = Skills.GetDefinition(self.selectedSkill)
@@ -578,6 +597,12 @@ function AppUI:CreateEquipmentSlot(rowIndex, slotIndex, x, y)
     self.characterRows[rowIndex].slots[slotIndex] = {
         root = root, border = border, icon = icon, lockIcon = lockIcon,
         newLabel = newLabel, levelLabel = levelLabel, button = button,
+        designRect = {
+            x = x,
+            y = 120 + (rowIndex - 1) * 120 + y,
+            w = 95,
+            h = 95,
+        },
     }
     return root
 end
@@ -702,19 +727,21 @@ end
 
 function AppUI:PositionEquipmentDragGhost(screenX, screenY)
     if not self.equipmentDragGhost then return end
-    local layout = self.gameOverlay and self.gameOverlay:GetAbsoluteLayout() or nil
-    local left = screenX - (layout and layout.x or self.offsetX) - self:P(48)
-    local top = screenY - (layout and layout.y or self.offsetY) - self:P(48)
+    local rootX, rootY = self:ScreenToScaledDesign(screenX, screenY)
+    local left = rootX - self:P(48)
+    local top = rootY - self:P(48)
     self.equipmentDragGhost:SetStyle({ left = left, top = top })
 end
 
 function AppUI:FindEquipmentDropTarget(x, y)
+    local designX, designY = Layout.LogicalScreenToDesign(self.layout, x, y)
     for rowIndex = 1, #self.characterRows do
         local row = self.characterRows[rowIndex]
         for slot = 1, 2 do
             local cell = row.slots[slot]
-            local layout = cell.root:GetAbsoluteLayout()
-            if layout and x >= layout.x and x <= layout.x + layout.w and y >= layout.y and y <= layout.y + layout.h then
+            local rect = cell.designRect
+            if rect and designX >= rect.x and designX <= rect.x + rect.w
+                and designY >= rect.y and designY <= rect.y + rect.h then
                 return { row = row, cell = cell, slot = slot, wall = row.data.wall, role = row.data.role }
             end
         end
@@ -1127,6 +1154,12 @@ end
 
 function AppUI:Build()
     local p = function(v) return self:P(v) end
+    -- A resize/orientation change rebuilds the widget tree. Reset all
+    -- build-time collections so nodes and hit targets are not appended twice.
+    self.skillNodes = {}
+    self.prestigeNodes = {}
+    self.characterRows = {}
+    self.inventoryButtons = {}
     self.gameOverlay = UI.Panel {
         visible = false, position = "absolute", left = 0, top = 0, width = p(1920), height = p(1080), backgroundColor = DARK,
         children = {
