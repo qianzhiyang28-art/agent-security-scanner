@@ -8,6 +8,7 @@ local SkillCanvas = require("nightgate.SkillCanvas")
 local AnimatedButton = require("nightgate.AnimatedButton")
 local CharacterDetails = require("nightgate.CharacterDetails")
 local Save = require("nightgate.Save")
+local Layout = require("nightgate.Layout")
 
 local AppUI = {}
 AppUI.__index = AppUI
@@ -78,11 +79,8 @@ end
 function AppUI.New(battle)
     local self = setmetatable({}, AppUI)
     self.battle = battle
-    local logicalW = graphics:GetWidth() / math.max(1, graphics:GetDPR())
-    local logicalH = graphics:GetHeight() / math.max(1, graphics:GetDPR())
-    self.scale = math.min(logicalW / UIData.designWidth, logicalH / UIData.designHeight)
-    self.offsetX = (logicalW - UIData.designWidth * self.scale) * 0.5
-    self.offsetY = (logicalH - UIData.designHeight * self.scale) * 0.5
+    self:ApplyLayout(Layout.MeasureFromGraphics())
+    self.layoutSignature = self:LayoutSignature(self.layout)
     self.screen = "mainmenu"
     self.selectedTab = "skills"
     self.selectedSkill = nil
@@ -103,6 +101,59 @@ function AppUI.New(battle)
     self.inventoryButtons = {}
     self:Build()
     return self
+end
+
+function AppUI:LayoutSignature(layout)
+    layout = layout or self.layout
+    return string.format(
+        "%.4f:%d:%.1f:%.1f:%.1f:%.1f",
+        layout.scale or 0,
+        layout.rotated and 1 or 0,
+        layout.offsetX or 0,
+        layout.offsetY or 0,
+        layout.logicalW or 0,
+        layout.logicalH or 0
+    )
+end
+
+function AppUI:EnsureLayout()
+    local layout = Layout.MeasureFromGraphics()
+    local signature = self:LayoutSignature(layout)
+    if signature == self.layoutSignature then
+        return false
+    end
+    local snapshot = {
+        screen = self.screen,
+        selectedTab = self.selectedTab,
+        selectedSkill = self.selectedSkill,
+        pinnedSkill = self.pinnedSkill,
+        hoveredSkill = self.hoveredSkill,
+        selectedEquip = self.selectedEquip,
+        selectedInventory = self.selectedInventory,
+        difficultySelected = self.difficultySelected,
+    }
+    self:ApplyLayout(layout)
+    self.layoutSignature = signature
+    if self.designRoot then
+        self:Build()
+        self.screen = snapshot.screen or self.screen
+        self.selectedTab = snapshot.selectedTab or self.selectedTab
+        self.selectedSkill = snapshot.selectedSkill
+        self.pinnedSkill = snapshot.pinnedSkill
+        self.hoveredSkill = snapshot.hoveredSkill
+        self.selectedEquip = snapshot.selectedEquip
+        self.selectedInventory = snapshot.selectedInventory
+        self.difficultySelected = snapshot.difficultySelected or self.difficultySelected
+        self:Refresh(true)
+    end
+    return true
+end
+
+function AppUI:ApplyLayout(layout)
+    self.layout = layout
+    self.scale = math.max(layout.uiScale, 0.05)
+    self.offsetX = layout.offsetX
+    self.offsetY = layout.offsetY
 end
 
 function AppUI:P(value)
@@ -909,16 +960,15 @@ function AppUI:BuildQuickPanel()
     local p = function(v) return self:P(v) end
     local damageCard = self:BuildQuickUpgradeCard("Damage", 10, "所有伤害", "image/nightgate/skill_tree/asset_e795ba52.png", function() self.battle:TryQuickUpgrade("damage"); self:Refresh(true) end)
     local wallCard = self:BuildQuickUpgradeCard("Wall", 105, "城墙血量加成", "image/nightgate/skill_tree/asset_63a6ecc0.png", function() self.battle:TryQuickUpgrade("wall"); self:Refresh(true) end)
-    self.runNightLabel = UI.Label { text = "最终之夜 难度1", position = "absolute", left = p(25), top = p(858), width = p(350), height = p(58), fontSize = p(28), fontWeight = "bold", fontColor = WHITE, textAlign = "center" }
-    self.startButton = self:ImageButton("新轮次", 77, 981, 245, 67, ORANGE_BUTTON, function()
-        if self.battle:IsFinalNightUnlocked() then
-            self.difficultySelected = self.battle.finalDifficultySelected or 0
-            self.difficultyModal:SetVisible(true)
-            self:RefreshDifficultyModal()
-        else
-            self.battle:StartNight()
-            self:Refresh(true)
-        end
+    self.runNightLabel = UI.Label { text = "第 1 晚", position = "absolute", left = p(25), top = p(820), width = p(350), height = p(48), fontSize = p(28), fontWeight = "bold", fontColor = WHITE, textAlign = "center" }
+    self.startButton = self:ImageButton("开始夜晚", 77, 875, 245, 62, ORANGE_BUTTON, function()
+        self.battle:StartNight()
+        self:Refresh(true)
+    end)
+    self.finalNightButton = self:ImageButton("最终之夜", 77, 948, 245, 58, VIOLET_BUTTON, function()
+        self.difficultySelected = self.battle.finalDifficultySelected or 0
+        self.difficultyModal:SetVisible(true)
+        self:RefreshDifficultyModal()
     end)
     return UI.Panel {
         position = "absolute", left = p(1520), top = 0, width = p(400), height = p(1080),
@@ -926,8 +976,8 @@ function AppUI:BuildQuickPanel()
         children = {
             damageCard, wallCard,
             UI.Panel { position = "absolute", left = p(10), top = p(704), width = p(380), height = p(4), backgroundImage = "image/nightgate/ui/separator.png", backgroundFit = "stretch" },
-            UI.Panel { position = "absolute", left = p(133), top = p(735), width = p(134), height = p(118), backgroundImage = "image/nightgate/environment/summon_gate.png", backgroundFit = "contain" },
-            self.runNightLabel, self.startButton,
+            UI.Panel { position = "absolute", left = p(133), top = p(735), width = p(134), height = p(78), backgroundImage = "image/nightgate/environment/summon_gate.png", backgroundFit = "contain" },
+            self.runNightLabel, self.startButton, self.finalNightButton,
         },
     }
 end
@@ -972,7 +1022,20 @@ end
 
 function AppUI:BuildBattleHUD()
     local p = function(v) return self:P(v) end
-    self.nightLabel = UI.Label { text = "最终之夜 难度1", position = "absolute", left = p(37), top = p(24), width = p(420), height = p(54), fontSize = p(39), fontWeight = "bold", fontColor = WHITE }
+    self.nightLabel = UI.Label { text = "第 1 晚", position = "absolute", left = p(37), top = p(24), width = p(420), height = p(54), fontSize = p(39), fontWeight = "bold", fontColor = WHITE }
+    self.speedButtons = {}
+    local speedChildren = {}
+    for index = 1, 3 do
+        local multiplier = index
+        local button = self:ImageButton(tostring(multiplier) .. "×", 590 + (index - 1) * 72, 18, 64, 52, GRAY_BUTTON, function()
+            self.battle:SetGameSpeed(multiplier)
+            Save.Store(self.battle)
+            self:Refresh(true)
+        end)
+        self.speedButtons[index] = button
+        speedChildren[#speedChildren + 1] = button
+    end
+    self.speedLabel = UI.Label { text = "速度 1×", position = "absolute", left = p(470), top = p(24), width = p(110), height = p(40), fontSize = p(22), fontWeight = "bold", fontColor = GOLD, textAlign = "right" }
     self.battleGoldLabel = UI.Label { text = "0", position = "absolute", left = p(68), top = p(98), width = p(155), height = p(42), fontSize = p(30), fontColor = WHITE }
     self.battleCrystalLabel = UI.Label { text = "0", position = "absolute", left = p(68), top = p(157), width = p(155), height = p(42), fontSize = p(30), fontColor = WHITE }
     self.wallBarFill = UI.Panel { position = "absolute", left = p(5), top = p(3), width = p(790), height = p(30), backgroundImage = "image/nightgate/ui/hp_red.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT }
@@ -993,6 +1056,8 @@ function AppUI:BuildBattleHUD()
             UI.Panel { position = "absolute", left = p(29), top = p(158), width = p(37), height = p(37), backgroundImage = "image/nightgate/currency/asset_90278eb1.png", backgroundFit = "contain" }, self.battleCrystalLabel,
             UI.Panel { position = "absolute", left = p(42), top = p(224), width = p(85), height = p(70), backgroundImage = "image/nightgate/ui/battle/equip_box.png", backgroundFit = "stretch", backgroundColor = TRANSPARENT },
             self.wallBar,
+            self.speedLabel,
+            speedChildren[1], speedChildren[2], speedChildren[3],
             transparentButton { position = "absolute", right = p(20), top = p(18), width = p(70), height = p(60), onClick = function() self.battle:ReturnHome(); self:Refresh(true) end },
         },
     }
@@ -1065,6 +1130,8 @@ function AppUI:Build()
     self.characterDetails = CharacterDetails.New(self)
     self.designRoot = UI.Panel {
         position = "absolute", left = self.offsetX, top = self.offsetY, width = p(1920), height = p(1080),
+        rotation = (self.layout and self.layout.rotated) and -90 or 0,
+        transformOrigin = "top left",
         children = { self:BuildMainMenu(), self.gameOverlay, self:BuildBattleHUD(), self:BuildDifficultyModal(), self:BuildEquipmentDetailModal(), self:BuildResultModal(), self.characterDetails.root },
     }
     -- Raw NanoVG is rendered before the Widget tree. Keep the root transparent so
@@ -1388,10 +1455,16 @@ function AppUI:Refresh(force)
     self.goldLabel:SetText(tostring(math.floor(self.battle.gold)))
     self.crystalLabel:SetText(tostring(math.floor(self.battle.crystals)))
     self.shardLabel:SetText(tostring(math.floor(self.battle.equipmentShards)))
-    if self.battle:IsFinalNightUnlocked() then
-        self.runNightLabel:SetText("最终之夜  难度" .. tostring(self.battle.finalDifficultySelected or 0))
-    else
-        self.runNightLabel:SetText("第 " .. tostring(self.battle.nextNight) .. " 晚")
+    self.runNightLabel:SetText(self.battle:GetCampaignNightLabel())
+    if self.finalNightButton then
+        self.finalNightButton:SetVisible(self.battle:ShouldShowFinalNightEntry())
+    end
+    local currentSpeed = self.battle.gameSpeed or Config.DEFAULT_GAME_SPEED
+    self.speedLabel:SetText("速度 " .. tostring(currentSpeed) .. "×")
+    for index = 1, #self.speedButtons do
+        self.speedButtons[index]:SetStyle({
+            backgroundImage = currentSpeed == index and ORANGE_BUTTON or GRAY_BUTTON,
+        })
     end
     self.nightLabel:SetText(self.battle.activeMode == "final" and ("最终之夜  难度" .. tostring(self.battle.finalDifficulty)) or ("第 " .. tostring(self.battle.night or self.battle.nextNight) .. " 晚"))
     self.battleGoldLabel:SetText(tostring(math.floor(self.battle.gold)))
@@ -1424,6 +1497,7 @@ function AppUI:Refresh(force)
 end
 
 function AppUI:Update(dt)
+    self:EnsureLayout()
     self.updateTimer = math.max(0, self.updateTimer - dt)
     self.recycleConfirmTimer = math.max(0, self.recycleConfirmTimer - dt)
     self.prestigeConfirmTimer = math.max(0, self.prestigeConfirmTimer - dt)

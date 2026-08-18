@@ -121,11 +121,7 @@ function HandleKeyDown(eventType, eventData)
         battle_:ReturnHome()
         appUI_:Refresh(true)
     elseif key == KEY_SPACE and battle_.state ~= "running" then
-        if battle_:IsFinalNightUnlocked() then
-            battle_:StartFinalNight(battle_.finalDifficultySelected)
-        else
-            battle_:StartNight()
-        end
+        battle_:StartNight()
         appUI_:Refresh(true)
     end
 end

@@ -195,13 +195,75 @@ function Skills.GetEffectText(definition, levelIndex)
     return definition.name .. " +" .. tostring(value) .. (definition.percent and "%" or "")
 end
 
-local function addAttribute(stats, attribute, value)
+local function addCrit(stats, target, value)
+    local amount = value / 100
+    if target == 1 then
+        stats.archerCrit = stats.archerCrit + amount
+    elseif target == 2 then
+        stats.heroCrit = stats.heroCrit + amount
+    else
+        stats.globalCrit = stats.globalCrit + amount
+    end
+end
+
+local function addCritDamage(stats, target, value)
+    local amount = value / 100
+    if target == 1 then
+        stats.archerCritDamage = stats.archerCritDamage + amount
+    elseif target == 2 then
+        stats.heroCritDamage = stats.heroCritDamage + amount
+    else
+        stats.globalCritDamage = stats.globalCritDamage + amount
+    end
+end
+
+local function addProjectileSize(stats, target, value)
+    local amount = value / 100
+    stats.projectileSizeBonus = stats.projectileSizeBonus + amount
+    if target == 1 then
+        stats.archerProjectileSizeBonus = stats.archerProjectileSizeBonus + amount
+    elseif target == 2 then
+        stats.heroProjectileSizeBonus = stats.heroProjectileSizeBonus + amount
+    else
+        stats.archerProjectileSizeBonus = stats.archerProjectileSizeBonus + amount
+        stats.heroProjectileSizeBonus = stats.heroProjectileSizeBonus + amount
+    end
+end
+
+local function addPenetration(stats, target, value)
+    local amount = value / 100
+    stats.projectilePenetration = stats.projectilePenetration + amount
+    if target == 1 then
+        stats.archerPenetration = stats.archerPenetration + amount
+    elseif target == 2 then
+        stats.heroPenetration = stats.heroPenetration + amount
+    else
+        stats.archerPenetration = stats.archerPenetration + amount
+        stats.heroPenetration = stats.heroPenetration + amount
+    end
+end
+
+local function addRadius(stats, target, value)
+    local amount = value / 100
+    stats.projectileRadiusBonus = stats.projectileRadiusBonus + amount
+    if target == 1 then
+        stats.archerRadiusBonus = stats.archerRadiusBonus + amount
+    elseif target == 2 then
+        stats.heroRadiusBonus = stats.heroRadiusBonus + amount
+    else
+        stats.archerRadiusBonus = stats.archerRadiusBonus + amount
+        stats.heroRadiusBonus = stats.heroRadiusBonus + amount
+    end
+end
+
+local function addAttribute(stats, attribute, value, effectTarget)
+    local target = tonumber(effectTarget) or 0
     if attribute == 3 then
         stats.wallDefense = stats.wallDefense + value
     elseif attribute == 4 then
-        stats.globalCrit = stats.globalCrit + value / 100
+        addCrit(stats, target, value)
     elseif attribute == 5 then
-        stats.globalCritDamage = stats.globalCritDamage + value / 100
+        addCritDamage(stats, target, value)
     elseif attribute == 7 then
         stats.wallDodge = stats.wallDodge + value / 100
     elseif attribute == 8 then
@@ -211,11 +273,11 @@ local function addAttribute(stats, attribute, value)
     elseif attribute == 13 then
         stats.projectilePoints = stats.projectilePoints + value
     elseif attribute == 15 then
-        stats.projectileSizeBonus = stats.projectileSizeBonus + value / 100
+        addProjectileSize(stats, target, value)
     elseif attribute == 16 then
-        stats.projectilePenetration = stats.projectilePenetration + value / 100
+        addPenetration(stats, target, value)
     elseif attribute == 17 then
-        stats.projectileRadiusBonus = stats.projectileRadiusBonus + value / 100
+        addRadius(stats, target, value)
     elseif attribute == 24 then
         stats.cursorBase = stats.cursorBase + value
     elseif attribute == 26 then
@@ -305,9 +367,10 @@ local function addEquipment(stats, equipment, battle, archerUnlocked)
                         if item then
                             local strengthen = Config.EQUIPMENT_STRENGTHEN[level + 1]
                             local multiplier = 1 + (strengthen and strengthen.effectAdd or 0)
+                            local equipmentTarget = role == "captain" and 1 or (role == "hero" and 2 or 0)
                             for attrIndex = 1, #item.attributes do
                                 local attr = item.attributes[attrIndex]
-                                addAttribute(stats, attr.type, attr.value * multiplier)
+                                addAttribute(stats, attr.type, attr.value * multiplier, equipmentTarget)
                             end
                         end
                     end
@@ -361,13 +424,23 @@ function Skills.GetStats(battle)
         archerEileenPassiveUnlocked = false,
         archerMiaUnlocked = false,
         explosiveArrowUnlocked = false,
+        archerCrit = 0,
+        heroCrit = 0,
+        archerCritDamage = 0,
+        heroCritDamage = 0,
+        archerProjectileSizeBonus = 0,
+        heroProjectileSizeBonus = 0,
+        archerPenetration = 0,
+        heroPenetration = 0,
+        archerRadiusBonus = 0,
+        heroRadiusBonus = 0,
     }
     local levels = battle.skillLevels or {}
     for index = 1, #Skills.Definitions do
         local definition = Skills.Definitions[index]
         local level = math.min(Skills.GetLevel(levels, definition.id), #definition.values)
         for valueIndex = 1, level do
-            addAttribute(stats, definition.attribute, definition.values[valueIndex])
+            addAttribute(stats, definition.attribute, definition.values[valueIndex], definition.effectTarget)
         end
     end
     Prestige.ApplyStats(stats, battle.prestigeLevels or {})
@@ -393,7 +466,13 @@ function Skills.GetStats(battle)
     stats.heroSpeed = 1 / math.max(0.15, 1 - clamp(stats.heroCooldownReduction, 0, 0.85))
     stats.wallDodge = clamp(stats.wallDodge, 0, 0.85)
     stats.cursorCrit = clamp(stats.cursorCrit + stats.globalCrit, 0, 1)
+    stats.archerCrit = clamp(stats.archerCrit + stats.globalCrit, 0, 1)
+    stats.heroCrit = clamp(stats.heroCrit + stats.globalCrit, 0, 1)
     stats.cursorCritDamageMultiplier = 1 + stats.cursorCritDamage + stats.globalCritDamage
+    stats.archerCritDamageMultiplier = 1 + stats.archerCritDamage + stats.globalCritDamage
+    stats.heroCritDamageMultiplier = 1 + stats.heroCritDamage + stats.globalCritDamage
+    stats.archerPenetration = clamp(stats.archerPenetration, 0, 1)
+    stats.heroPenetration = clamp(stats.heroPenetration, 0, 1)
     stats.cursorDoubleChance = clamp(stats.cursorDoubleChance, 0, 1)
     stats.archerBerserkChance = clamp(stats.archerBerserkChance, 0, 1)
     stats.archerBossBonus = math.max(0, stats.archerBossBonus)

@@ -15,7 +15,11 @@ Config.MAX_FLOATING_TEXT = 70
 -- The desktop demo's tables are authored around a slower presentation than the
 -- mobile runtime produced at 1.0. Apply one shared simulation scale so movement,
 -- spawning, attacks, projectiles, pickups and battle VFX stay in sync.
+-- Player-facing 1x/2x/3x multipliers stack on top of this presentation scale.
 Config.GAME_TIME_SCALE = 0.58
+Config.GAME_SPEEDS = { 1, 2, 3 }
+Config.DEFAULT_GAME_SPEED = 1
+Config.MAX_SIM_STEP = 0.02
 
 Config.COLORS = {
     ink = { 13, 12, 18, 255 },

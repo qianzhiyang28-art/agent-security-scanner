@@ -2,6 +2,7 @@ local UI = require("urhox-libs/UI")
 local Config = require("nightgate.Config")
 local Skills = require("nightgate.Skills")
 local HeroSkillData = require("nightgate.HeroSkillData")
+local Assets = require("nightgate.Assets")
 local AnimatedButton = require("nightgate.AnimatedButton")
 
 local CharacterDetails = {}
@@ -118,7 +119,14 @@ function CharacterDetails:Build()
 end
 
 function CharacterDetails:SetSkillCard(card, number, skill, unlocked, unlockText)
-    card.icon:SetStyle({ backgroundImage = skill.icon or "", backgroundImageOpacity = unlocked and 1 or 0.34 })
+    local iconPath = skill.icon or ""
+    if iconPath ~= "" and not Assets.FileExists(iconPath) then
+        Assets.RecordFailure({
+            hero = skill.hero, skill = skill.id or skill.name, path = iconPath,
+            reason = "character detail icon missing",
+        })
+    end
+    card.icon:SetStyle({ backgroundImage = iconPath, backgroundImageOpacity = unlocked and 1 or 0.34 })
     card.name:SetText("第" .. tostring(number) .. "技能 · " .. skill.name)
     card.description:SetText(skill.description or "")
     card.description:SetStyle({ fontColor = unlocked and MUTED or { 116, 107, 119, 255 } })
@@ -126,6 +134,7 @@ function CharacterDetails:SetSkillCard(card, number, skill, unlocked, unlockText
     card.status:SetText(unlocked and "已解锁" or (unlockText or "未解锁"))
     card.status:SetStyle({ fontColor = unlocked and GREEN or RED })
     card.root:SetStyle({ borderColor = unlocked and { 104, 91, 144, 255 } or { 74, 55, 76, 255 } })
+    card.root:SetVisible(true)
 end
 
 function CharacterDetails:GetRowModel()
@@ -150,13 +159,17 @@ function CharacterDetails:GetRowModel()
                 "暴击伤害倍率  150%    默认技能每 " .. tostring(character.specialEvery or 0) .. " 次攻击触发",
             }, "\n"),
             skillOne = {
-                name = "英雄普通攻击",
-                icon = character.icon,
+                name = normal.name or "英雄普通攻击",
+                icon = Assets.ResolveSkillArt(normal.id or character.normalSkillId, normal.icon or Assets.NormalSkillIcon(), {
+                    hero = character.id, skill = character.normalSkillId or "normal",
+                }) or Assets.NormalSkillIcon(),
                 description = "基础伤害 " .. tostring(normal.damage or 0) .. " · 投射物大小 " .. tostring(normal.size or 0) .. " · 范围 " .. tostring(normal.range or 0),
             },
             skillTwo = {
                 name = special.name or character.specialName or "默认技能",
-                icon = special.icon or character.specialIcon,
+                icon = Assets.ResolveSkillArt(special.id or character.specialSkillId, special.icon or character.specialIcon, {
+                    hero = character.id, skill = character.specialSkillId,
+                }) or character.specialIcon,
                 description = (special.description or character.specialDescription or "") .. "\n基础伤害 " .. tostring(special.damage or character.specialDamage or 0) .. " · 每 " .. tostring(character.specialEvery or 0) .. " 次普通攻击触发",
             },
             skillOneUnlocked = unlocked and roleUnlocked,

@@ -88,6 +88,7 @@ HeroSkillData.HeroBindings = {
 function HeroSkillData.Attach(hero)
     local binding = HeroSkillData.HeroBindings[hero.id]
     if not binding then return hero end
+    local Assets = require("nightgate.Assets")
     local normal = HeroSkillData.NormalSkills[binding.normal]
     local special = HeroSkillData.SpecialSkills[binding.special]
     hero.normalSkillId = binding.normal
@@ -97,15 +98,24 @@ function HeroSkillData.Attach(hero)
     hero.specialEvery = binding.triggerCount
     if normal then
         hero.damage = normal.damage
+        hero.interval = normal.interval or hero.interval
         hero.projectileSpeed = normal.speed * 42
+        normal.icon = normal.icon ~= nil and normal.icon ~= "" and normal.icon or Assets.NormalSkillIcon()
+        normal.name = normal.name or "英雄普通攻击"
+        normal.description = normal.description or ("基础伤害 " .. tostring(normal.damage) .. " · 间隔 " .. tostring(normal.interval) .. "s")
     end
     if special then
+        local resolvedIcon = Assets.ResolveSkillArt(special.id, special.icon, {
+            hero = hero.id, skill = special.id,
+        })
+        special.icon = resolvedIcon or Assets.SkillIcon(special.id, special.icon)
         hero.specialName = special.name
         hero.specialDescription = special.description
         hero.specialIcon = special.icon
         hero.specialDamage = special.damage
         hero.specialCount = special.count
         hero.specialPenetration = special.penetration
+        special.vfx = Assets.SkillVfxPaths(special.id)
     end
     return hero
 end
