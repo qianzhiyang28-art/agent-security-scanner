@@ -92,13 +92,22 @@ function SkillCanvas:EnsureImages(ctx)
     end
 end
 
-function SkillCanvas:FindNode(pointerX, pointerY)
-    -- UI pointer events use logical screen coordinates. Invert the exact
-    -- translation used by Render() so hover/click stays on the visible node.
+function SkillCanvas:PointerToLocal(pointerX, pointerY)
+    if self.props.screenToLocal then
+        return self.props.screenToLocal(pointerX, pointerY)
+    end
     local layout = self:GetAbsoluteLayout()
-    if not layout then return nil end
-    local x = pointerX - layout.x - self.panX_
-    local y = pointerY - layout.y - self.panY_
+    if not layout then return nil, nil end
+    return pointerX - layout.x, pointerY - layout.y
+end
+
+function SkillCanvas:FindNode(pointerX, pointerY)
+    -- UI pointer events use logical screen coordinates. screenToLocal also
+    -- removes the responsive root's portrait rotation when present.
+    local localX, localY = self:PointerToLocal(pointerX, pointerY)
+    if not localX then return nil end
+    local x = localX - self.panX_
+    local y = localY - self.panY_
     for index = #self.nodes_, 1, -1 do
         local node = self.nodes_[index]
         if node.revealed and x >= node.x and x <= node.x + node.size and y >= node.y and y <= node.y + node.size then
@@ -112,10 +121,12 @@ end
 function SkillCanvas:OnPointerDown(event)
     Widget.OnPointerDown(self, event)
     if event.button == PointerEvent.Button.Left or event.button == nil then
+        local localX, localY = self:PointerToLocal(event.x, event.y)
+        if not localX then return false end
         self.dragging_ = true
         self.dragDistance_ = 0
-        self.lastX_ = event.x
-        self.lastY_ = event.y
+        self.lastX_ = localX
+        self.lastY_ = localY
         return true
     end
     return false
@@ -125,13 +136,15 @@ end
 function SkillCanvas:OnPointerMove(event)
     Widget.OnPointerMove(self, event)
     if self.dragging_ then
-        local dx = event.x - self.lastX_
-        local dy = event.y - self.lastY_
+        local localX, localY = self:PointerToLocal(event.x, event.y)
+        if not localX then return false end
+        local dx = localX - self.lastX_
+        local dy = localY - self.lastY_
         self.dragDistance_ = self.dragDistance_ + math.abs(dx) + math.abs(dy)
         if self.dragDistance_ >= 8 then self:SetHovered(nil) end
         self:SetPan(self.panX_ + dx, self.panY_ + dy)
-        self.lastX_ = event.x
-        self.lastY_ = event.y
+        self.lastX_ = localX
+        self.lastY_ = localY
         return true
     end
     self:SetHovered(self:FindNode(event.x, event.y))

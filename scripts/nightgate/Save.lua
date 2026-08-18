@@ -29,6 +29,13 @@ local function normalize(data)
         data.prestigePointsTotal = math.max(data.prestigePointsTotal, 6)
         data.gold = math.max(data.gold, 6)
     end
+    local speed = math.floor(tonumber(data.gameSpeed) or 1)
+    if speed ~= 1 and speed ~= 2 and speed ~= 3 then speed = 1 end
+    data.gameSpeed = speed
+    data.lifetimeBestNight = math.max(
+        data.bestNight or 1,
+        math.floor(tonumber(data.lifetimeBestNight) or 0)
+    )
     data.selectedArchers = type(data.selectedArchers) == "table" and data.selectedArchers or {}
     data.selectedHeroes = type(data.selectedHeroes) == "table" and data.selectedHeroes or {}
     data.skillLevels = type(data.skillLevels) == "table" and data.skillLevels or {}
@@ -71,6 +78,8 @@ function Save.Store(battle)
         prestigePoints = math.floor(battle.prestigePoints or 0),
         prestigePointsTotal = math.floor(battle.prestigePointsTotal or 0),
         prestigeLevels = battle.prestigeLevels,
+        gameSpeed = math.floor(battle.gameSpeed or 1),
+        lifetimeBestNight = math.floor(battle.lifetimeBestNight or battle.bestNight or 1),
         selectedArchers = battle.selectedArchers,
         selectedHeroes = battle.selectedHeroes,
         skillLevels = battle.skillLevels,

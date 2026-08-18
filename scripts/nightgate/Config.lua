@@ -15,7 +15,14 @@ Config.MAX_FLOATING_TEXT = 70
 -- The desktop demo's tables are authored around a slower presentation than the
 -- mobile runtime produced at 1.0. Apply one shared simulation scale so movement,
 -- spawning, attacks, projectiles, pickups and battle VFX stay in sync.
+-- Player-facing 1x/2x/3x multipliers stack on top of this presentation scale.
 Config.GAME_TIME_SCALE = 0.58
+Config.GAME_SPEEDS = { 1, 2, 3 }
+Config.DEFAULT_GAME_SPEED = 1
+Config.MAX_SIM_STEP = 0.02
+Config.SIM_STEP = 1 / 120
+Config.MAX_FRAME_DELTA = 0.25
+Config.MAX_SIM_STEPS_PER_UPDATE = 64
 
 Config.COLORS = {
     ink = { 13, 12, 18, 255 },
@@ -51,6 +58,8 @@ Config.ARCHER = {
     damage = 1,
     interval = 1.0,
     projectileSpeed = 410,
+    -- battle_tbskill id 3000: Range=6 world units.
+    range = 6,
 }
 
 -- Original archer leaders and traits from battle_tbhero.json/battle_tbtrait.json.

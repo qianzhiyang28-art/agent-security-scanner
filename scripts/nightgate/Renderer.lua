@@ -1,6 +1,8 @@
 local Config = require("nightgate.Config")
 local UIData = require("nightgate.OriginalUIData")
 local MapData = require("nightgate.OriginalMapData")
+local Layout = require("nightgate.Layout")
+local Assets = require("nightgate.Assets")
 
 local Renderer = {}
 Renderer.__index = Renderer
@@ -35,42 +37,53 @@ function Renderer.New(battle)
     self.font = nvgCreateFont(self.context, "nightgate-pixel", "Fonts/FusionPixel-12px-Prop-zh_hans.ttf")
     self.fontBold = nvgCreateFont(self.context, "nightgate-pixel-bold", "Fonts/FusionPixel-12px-Prop-zh_hans-Bold.ttf")
     self.images = {}
-    self.viewport = { scale = 1, offsetX = 0, offsetY = 0, width = UIData.designWidth, height = UIData.designHeight }
+    self.failedImages = {}
+    self.viewport = { scale = 1, offsetX = 0, offsetY = 0, width = UIData.designWidth, height = UIData.designHeight, rotated = false, dpr = 1 }
     self:LoadImages()
     return self
 end
 
 function Renderer:UpdateViewport()
-    local dpr = math.max(1, graphics:GetDPR())
-    local width = graphics:GetWidth() / dpr
-    local height = graphics:GetHeight() / dpr
-    local scale = math.min(width / UIData.designWidth, height / UIData.designHeight)
-    self.viewport.scale = scale
-    self.viewport.offsetX = (width - UIData.designWidth * scale) * 0.5
-    self.viewport.offsetY = (height - UIData.designHeight * scale) * 0.5
-    self.viewport.width = width
-    self.viewport.height = height
-    return width, height, dpr
+    local layout = Layout.MeasureFromGraphics()
+    self.layout = layout
+    self.viewport.scale = layout.scale
+    self.viewport.offsetX = layout.offsetX
+    self.viewport.offsetY = layout.offsetY
+    self.viewport.width = layout.logicalW
+    self.viewport.height = layout.logicalH
+    self.viewport.rotated = layout.rotated
+    self.viewport.dpr = layout.dpr
+    return layout.logicalW, layout.logicalH, layout.dpr
 end
 
 function Renderer:ScreenToDesign(physicalX, physicalY)
     self:UpdateViewport()
-    local dpr = math.max(1, graphics:GetDPR())
-    local x = physicalX / dpr
-    local y = physicalY / dpr
-    return (x - self.viewport.offsetX) / self.viewport.scale, (y - self.viewport.offsetY) / self.viewport.scale
+    return Layout.ScreenToDesign(self.layout, physicalX, physicalY)
 end
 
-function Renderer:LoadImage(key, path)
+function Renderer:LoadImage(key, path, context)
     if self.images[key] then
-        return
+        return true
     end
-    local handle = nvgCreateImage(self.context, path, NVG_IMAGE_NEAREST)
+    if self.failedImages[key] then
+        return false
+    end
+    local resolved, reason = Assets.Resolve(path, context or { path = path })
+    if not resolved then
+        self.failedImages[key] = reason or "missing"
+        return false
+    end
+    local handle = nvgCreateImage(self.context, resolved, NVG_IMAGE_NEAREST)
     if handle and handle >= 0 then
         self.images[key] = handle
-    else
-        log:Write(LOG_WARNING, "Nightgate image failed: " .. path)
+        return true
     end
+    Assets.RecordFailure({
+        hero = context and context.hero, skill = context and context.skill, path = resolved,
+        reason = "nvgCreateImage returned invalid handle",
+    })
+    self.failedImages[key] = "nvgCreateImage failed"
+    return false
 end
 
 function Renderer:LoadImages()
@@ -88,14 +101,13 @@ function Renderer:LoadImages()
     end
     self:LoadImage("cursor", Config.CURSOR.sprite)
     self:LoadImage("coin", "image/nightgate/currency/asset_632cd9da.png")
-    -- Recovered skill artwork from the shipped demo. These were present in the
-    -- project but the first mobile renderer never loaded them.
-    self:LoadImage("skill:arcane_projectile", "image/nightgate/skills/spell_projectiles_sprite_sheet.png")
-    self:LoadImage("skill:arcane_burst", "image/nightgate/skills/spell_11-sheet.png")
-    self:LoadImage("skill:fire", "image/nightgate/skills/fire_spell_5-sheet.png")
-    self:LoadImage("skill:holy_sword", "image/nightgate/skills/holy_devotion_sword_48x48.png")
-    self:LoadImage("skill:nature", "image/nightgate/skills/nature_forestry_80x176.png")
-    self:LoadImage("skill:seed", "image/nightgate/skills/res_48.png")
+    self:LoadImage("skill:arcane_projectile", Assets.SkillIcon(2001), { skill = 2001 })
+    self:LoadImage("skill:arcane_burst", "image/nightgate/effects/xplosion_6.png", { skill = 2001 })
+    self:LoadImage("skill:element", Assets.SkillIcon(2003), { skill = 2003 })
+    self:LoadImage("skill:fire", Assets.SkillIcon(2008), { skill = 2008 })
+    self:LoadImage("skill:holy_sword", Assets.SkillIcon(2005), { skill = 2005 })
+    self:LoadImage("skill:nature_burst", "image/nightgate/effects/xplosion_7.png", { skill = 2007 })
+    self:LoadImage("skill:seed", Assets.SkillIcon(2009), { skill = 2009 })
     for id, monster in pairs(Config.MONSTERS) do
         self:LoadImage("monster:" .. id, monster.sprite)
     end
@@ -444,7 +456,7 @@ function Renderer:DrawSkillEffects()
             end
         elseif skillId == 2003 then
             local size = radius * (1.0 + math.sin(t * math.pi) * 0.35)
-            self:DrawRotatedImage("skill:fire", effect.x, effect.y, size, size, t * 2.2, alpha, { 255, 168, 71, 255 })
+            self:DrawRotatedImage("skill:element", effect.x, effect.y, size, size, t * 2.2, alpha, { 255, 168, 71, 255 })
         elseif skillId == 2004 then
             nvgBeginPath(ctx)
             nvgCircle(ctx, effect.x, effect.y, radius * (0.55 + t * 0.35))
@@ -461,8 +473,20 @@ function Renderer:DrawSkillEffects()
         elseif skillId == 2006 then
             self:DrawRotatedImage("skill:holy_sword", effect.x, effect.y, radius * 0.44, radius * 0.78, t * 0.7, alpha, { 255, 238, 150, 255 })
         elseif skillId == 2007 then
-            local height = radius * (1.25 + t * 0.55)
-            self:DrawImage("skill:nature", effect.x - height * 0.23, effect.y - height * 0.76, height * 0.46, height, alpha, { 151, 231, 112, 255 })
+            local burstSize = radius * (0.8 + t * 0.9)
+            self:DrawImage("skill:nature_burst", effect.x - burstSize * 0.5, effect.y - burstSize * 0.42,
+                burstSize, burstSize, alpha * 0.8, { 151, 231, 112, 255 })
+            for spike = -2, 2 do
+                local baseX = effect.x + spike * radius * 0.16
+                local height = radius * (0.45 + (3 - math.abs(spike)) * 0.16) * (0.65 + t * 0.35)
+                nvgBeginPath(ctx)
+                nvgMoveTo(ctx, baseX - radius * 0.08, effect.y + radius * 0.24)
+                nvgLineTo(ctx, baseX, effect.y + radius * 0.24 - height)
+                nvgLineTo(ctx, baseX + radius * 0.08, effect.y + radius * 0.24)
+                nvgClosePath(ctx)
+                nvgFillColor(ctx, nvgRGBA(114, 210, 91, math.floor(225 * alpha)))
+                nvgFill(ctx)
+            end
         elseif skillId == 2008 then
             local size = radius * (1.08 + math.sin(t * math.pi) * 0.35)
             self:DrawRotatedImage("skill:fire", effect.x, effect.y, size, size, -0.4 + t * 1.7, alpha, { 255, 106, 37, 255 })
@@ -513,8 +537,15 @@ function Renderer:Render()
     nvgBeginFrame(self.context, width, height, dpr)
     fillRect(self.context, 0, 0, width, height, { 0, 0, 0, 255 })
     nvgSave(self.context)
-    nvgTranslate(self.context, self.viewport.offsetX, self.viewport.offsetY)
-    nvgScale(self.context, self.viewport.scale, self.viewport.scale)
+    if self.viewport.rotated then
+        nvgTranslate(self.context, self.viewport.offsetX, self.viewport.offsetY)
+        nvgTranslate(self.context, 0, self.layout.contentW)
+        nvgRotate(self.context, -math.pi * 0.5)
+        nvgScale(self.context, self.viewport.scale, self.viewport.scale)
+    else
+        nvgTranslate(self.context, self.viewport.offsetX, self.viewport.offsetY)
+        nvgScale(self.context, self.viewport.scale, self.viewport.scale)
+    end
     self:DrawOutdoor(UIData.designWidth, UIData.designHeight)
     self:DrawMapDecorations()
     self:DrawArenaGround(arena)
